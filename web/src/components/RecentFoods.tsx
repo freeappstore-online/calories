@@ -45,7 +45,7 @@ export default function RecentFoods({ meal, favorites, onAdd }: RecentFoodsProps
           </div>
           <div className="space-y-1">
             {section.items.map((t) => {
-              const image = imageFor(t.foodId);
+              const image = imageFor(t.foodId, t.name);
               return (
                 <button
                   key={t.foodId}

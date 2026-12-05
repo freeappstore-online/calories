@@ -40,7 +40,7 @@ export default function FoodsView({ date, onAdd }: FoodsViewProps) {
       )}
       <FoodBrowser key={browserKey} layout="grid" onSelect={setSelectedFood} />
       <p className="text-[0.625rem] text-center px-4 pb-2" style={{ color: "var(--muted)" }}>
-        Nutrition: USDA FoodData Central &middot; Illustrations: Microsoft Fluent Emoji
+        Nutrition: USDA FoodData Central &middot; Illustrations: Microsoft Fluent Emoji &amp; original artwork
       </p>
 
       {added && (

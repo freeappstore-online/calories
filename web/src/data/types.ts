@@ -14,7 +14,7 @@ export interface FoodItem {
   fiber: number;
   /** Sugar grams per 100g */
   sugar: number;
-  /** Illustration file name in /foods/<image>.webp */
+  /** Illustration name resolved by foodImagePath to a WebP or SVG asset. */
   image: string;
   /** USDA FoodData Central id the values come from; absent for custom foods */
   fdcId?: number;

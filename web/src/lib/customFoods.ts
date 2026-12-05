@@ -1,12 +1,13 @@
 import { foodById, servingSizes } from "../data";
 import { MICRO_DEFS } from "../data/types";
 import type { CustomFood, FoodItem, ServingSize } from "../data/types";
+import { customFoodImage, GENERIC_FOOD_IMAGE, inferFoodImage } from "./foodIllustrations";
 
 const CUSTOM_FOODS_KEY = "calories_custom_foods";
 const CUSTOM_PREFIX = "custom:";
 
-/** Illustration used for every custom food */
-export const CUSTOM_IMAGE = "pot_of_food";
+/** Fallback when a custom food's name does not identify its type. */
+export const CUSTOM_IMAGE = GENERIC_FOOD_IMAGE;
 
 /** Portion limits in grams, shared by every place a portion is typed */
 export const MIN_GRAMS = 0.1;
@@ -46,7 +47,9 @@ export function isValidCustomFood(f: unknown): f is CustomFood {
 export function getCustomFoods(): CustomFood[] {
   try {
     const parsed: unknown = JSON.parse(localStorage.getItem(CUSTOM_FOODS_KEY) ?? "[]");
-    return Array.isArray(parsed) ? parsed.filter(isValidCustomFood) : [];
+    return Array.isArray(parsed)
+      ? parsed.filter(isValidCustomFood).map((food) => ({ ...food, image: customFoodImage(food) }))
+      : [];
   } catch {
     return [];
   }
@@ -87,10 +90,10 @@ export function servingsFor(food: FoodItem): ServingSize[] | undefined {
   return servingSizes[food.id];
 }
 
-/** Illustration for a logged foodId; deleted custom foods keep the generic icon */
-export function imageFor(foodId: string | null): string | undefined {
+/** Use the logged name when a custom food has since been deleted. */
+export function imageFor(foodId: string | null, name = ""): string | undefined {
   if (!foodId) return undefined;
-  return foodById.get(foodId)?.image ?? (foodId.startsWith(CUSTOM_PREFIX) ? CUSTOM_IMAGE : undefined);
+  return findFood(foodId)?.image ?? (foodId.startsWith(CUSTOM_PREFIX) ? inferFoodImage(name) : undefined);
 }
 
 const round = (n: number, dp: number) => Math.round(n * 10 ** dp) / 10 ** dp;
@@ -105,7 +108,7 @@ export function buildCustomFood(input: { name: string; servingLabel: string; ser
     id: newCustomId(),
     name: input.name,
     category: "custom",
-    image: CUSTOM_IMAGE,
+    image: inferFoodImage(input.name),
     servingLabel: input.servingLabel,
     servingGrams: input.servingGrams,
     ...(input.barcode ? { barcode: input.barcode } : {}),

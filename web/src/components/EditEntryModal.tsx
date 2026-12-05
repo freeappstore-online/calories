@@ -1,9 +1,10 @@
 import { useState } from "react";
 import type { FoodEntry, MealType } from "../data/types";
-import { findFood, formatGrams, isValidGrams, MAX_GRAMS, MIN_GRAMS, servingsFor } from "../lib/customFoods";
+import { findFood, formatGrams, imageFor, isValidGrams, MAX_GRAMS, MIN_GRAMS, servingsFor } from "../lib/customFoods";
 import { rescaleEntry } from "../lib/entryEdit";
 import Modal from "./Modal";
 import { FAT_COLOR } from "../lib/colors";
+import FoodIcon from "./FoodIcon";
 
 const MEALS: { id: MealType; label: string }[] = [
   { id: "breakfast", label: "Breakfast" },
@@ -26,6 +27,7 @@ export default function EditEntryModal({ entry, onSave, onClose }: EditEntryModa
   // Library and custom foods alike
   const food = isFood ? findFood(entry.foodId!) : undefined;
   const servings = food ? servingsFor(food) : undefined;
+  const image = imageFor(entry.foodId, entry.name);
   const [meal, setMeal] = useState<MealType>(entry.meal);
   const [gramsText, setGramsText] = useState(String(Math.round(entry.portionGrams * 10) / 10));
   const [name, setName] = useState(entry.name);
@@ -83,6 +85,11 @@ export default function EditEntryModal({ entry, onSave, onClose }: EditEntryModa
       <div className="p-4 flex flex-col gap-3 overflow-y-auto">
         {isFood ? (
           <>
+            {image && (
+              <div className="flex justify-center">
+                <FoodIcon image={image} size={72} />
+              </div>
+            )}
             {servings && servings.length > 0 && (
               <div className="flex flex-wrap gap-2">
                 {servings.map((s) => (

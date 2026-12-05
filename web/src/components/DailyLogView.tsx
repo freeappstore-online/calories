@@ -238,79 +238,82 @@ export default function DailyLogView({
           </div>
         ) : (
           <div>
-            {mealEntries.map((entry) => (
-              <div
-                key={entry.id}
-                className="flex items-center justify-between px-4 py-3 cursor-pointer"
-                style={{ borderBottom: "1px solid var(--line)" }}
-                onClick={() => setEditingId(entry.id)}
-              >
-                {imageFor(entry.foodId) && (
-                  <span className="mr-3 flex">
-                    <FoodIcon image={imageFor(entry.foodId)!} size={32} />
-                  </span>
-                )}
-                <div className="flex-1 min-w-0">
-                  <button
-                    onClick={(e) => {
-                      e.stopPropagation();
-                      setEditingId(entry.id);
-                    }}
-                    aria-label={`Edit ${entry.name}`}
-                    className="block max-w-full text-left text-sm font-medium truncate cursor-pointer"
-                    style={{ color: "var(--ink)", background: "transparent", border: "none", padding: 0 }}
-                  >
-                    {entry.name}
-                  </button>
-                  <div className="text-[0.6875rem]" style={{ color: "var(--muted)" }}>
-                    {entry.portionGrams > 0 ? `${Math.round(entry.portionGrams)}g` : "Quick add"}
-                    {" "}&middot; P:{Math.round(entry.protein)}g C:{Math.round(entry.carbs)}g F:{Math.round(entry.fat)}g
+            {mealEntries.map((entry) => {
+              const image = imageFor(entry.foodId, entry.name);
+              return (
+                <div
+                  key={entry.id}
+                  className="flex items-center justify-between px-4 py-3 cursor-pointer"
+                  style={{ borderBottom: "1px solid var(--line)" }}
+                  onClick={() => setEditingId(entry.id)}
+                >
+                  {image && (
+                    <span className="mr-3 flex">
+                      <FoodIcon image={image} size={32} />
+                    </span>
+                  )}
+                  <div className="flex-1 min-w-0">
+                    <button
+                      onClick={(e) => {
+                        e.stopPropagation();
+                        setEditingId(entry.id);
+                      }}
+                      aria-label={`Edit ${entry.name}`}
+                      className="block max-w-full text-left text-sm font-medium truncate cursor-pointer"
+                      style={{ color: "var(--ink)", background: "transparent", border: "none", padding: 0 }}
+                    >
+                      {entry.name}
+                    </button>
+                    <div className="text-[0.6875rem]" style={{ color: "var(--muted)" }}>
+                      {entry.portionGrams > 0 ? `${Math.round(entry.portionGrams)}g` : "Quick add"}
+                      {" "}&middot; P:{Math.round(entry.protein)}g C:{Math.round(entry.carbs)}g F:{Math.round(entry.fat)}g
+                    </div>
+                  </div>
+                  <div className="flex items-center gap-1.5 shrink-0 ml-2">
+                    <button
+                      onClick={(e) => {
+                        e.stopPropagation();
+                        handleStepFood(entry.id, -1);
+                      }}
+                      aria-label={`${steps.foodStepGrams} g less ${entry.name}`}
+                      hidden={entry.portionGrams <= 0}
+                      className="w-7 h-7 rounded-lg text-sm font-bold cursor-pointer"
+                      style={{ background: "var(--panel)", border: "1px solid var(--line)", color: "var(--ink)" }}
+                    >
+                      −
+                    </button>
+                    <span className="w-9 text-center text-sm font-bold" style={{ color: "var(--accent)" }}>
+                      {Math.round(entry.calories)}
+                    </span>
+                    <button
+                      onClick={(e) => {
+                        e.stopPropagation();
+                        handleStepFood(entry.id, 1);
+                      }}
+                      aria-label={`${steps.foodStepGrams} g more ${entry.name}`}
+                      hidden={entry.portionGrams <= 0}
+                      className="w-7 h-7 rounded-lg text-sm font-bold cursor-pointer"
+                      style={{ background: "var(--panel)", border: "1px solid var(--line)", color: "var(--ink)" }}
+                    >
+                      +
+                    </button>
+                    <button
+                      onClick={(e) => {
+                        e.stopPropagation();
+                        handleRemoveEntry(entry.id);
+                      }}
+                      aria-label={`Remove ${entry.name}`}
+                      className="w-6 h-6 flex items-center justify-center rounded cursor-pointer"
+                      style={{ background: "var(--panel)", border: "none", color: "var(--error)" }}
+                    >
+                      <svg className="w-3.5 h-3.5" fill="none" stroke="currentColor" viewBox="0 0 24 24">
+                        <path strokeLinecap="round" strokeLinejoin="round" strokeWidth={2} d="M6 18L18 6M6 6l12 12" />
+                      </svg>
+                    </button>
                   </div>
                 </div>
-                <div className="flex items-center gap-1.5 shrink-0 ml-2">
-                  <button
-                    onClick={(e) => {
-                      e.stopPropagation();
-                      handleStepFood(entry.id, -1);
-                    }}
-                    aria-label={`${steps.foodStepGrams} g less ${entry.name}`}
-                    hidden={entry.portionGrams <= 0}
-                    className="w-7 h-7 rounded-lg text-sm font-bold cursor-pointer"
-                    style={{ background: "var(--panel)", border: "1px solid var(--line)", color: "var(--ink)" }}
-                  >
-                    −
-                  </button>
-                  <span className="w-9 text-center text-sm font-bold" style={{ color: "var(--accent)" }}>
-                    {Math.round(entry.calories)}
-                  </span>
-                  <button
-                    onClick={(e) => {
-                      e.stopPropagation();
-                      handleStepFood(entry.id, 1);
-                    }}
-                    aria-label={`${steps.foodStepGrams} g more ${entry.name}`}
-                    hidden={entry.portionGrams <= 0}
-                    className="w-7 h-7 rounded-lg text-sm font-bold cursor-pointer"
-                    style={{ background: "var(--panel)", border: "1px solid var(--line)", color: "var(--ink)" }}
-                  >
-                    +
-                  </button>
-                  <button
-                    onClick={(e) => {
-                      e.stopPropagation();
-                      handleRemoveEntry(entry.id);
-                    }}
-                    aria-label={`Remove ${entry.name}`}
-                    className="w-6 h-6 flex items-center justify-center rounded cursor-pointer"
-                    style={{ background: "var(--panel)", border: "none", color: "var(--error)" }}
-                  >
-                    <svg className="w-3.5 h-3.5" fill="none" stroke="currentColor" viewBox="0 0 24 24">
-                      <path strokeLinecap="round" strokeLinejoin="round" strokeWidth={2} d="M6 18L18 6M6 6l12 12" />
-                    </svg>
-                  </button>
-                </div>
-              </div>
-            ))}
+              );
+            })}
           </div>
         )}
 
