@@ -2,6 +2,7 @@ import type { BridgeStatus } from "@freeappstore/sdk/bridge";
 import type { useAiAccess } from "../lib/useAiAccess";
 
 const DESKTOP_URL = "https://freeappstore.online/download";
+const GUIDE_URL = "https://freeappstore.online/connect-ai";
 
 const STATUS: Record<BridgeStatus, { label: string; dot: string }> = {
   off: { label: "Off", dot: "var(--muted)" },
@@ -40,6 +41,18 @@ function RemoteAccess({ signedIn, remote, remoteError, connectRemote, stopRemote
         Let an assistant connected to FreeAppStore (Claude, ChatGPT and others, at mcp.freeappstore.online) read your food log and targets and add entries and
         foods while this page is open. What it reads goes to that assistant's provider. Scan lab photos are not shared. It stays connected until you stop it,
         close the page or leave it unused for two minutes.
+      </p>
+      <ol className="text-xs list-decimal pl-5 space-y-1" style={{ color: "var(--muted)" }}>
+        <li>
+          Once: add FreeAppStore to your assistant with the address <code>https://mcp.freeappstore.online/mcp</code> and allow live app access when it asks.
+        </li>
+        <li>Tap Connect remote AI below and wait for Connected.</li>
+        <li>Ask your assistant: "List my open FreeAppStore apps", then for example "log a flat white for breakfast".</li>
+      </ol>
+      <p className="text-xs">
+        <a href={GUIDE_URL} target="_blank" rel="noopener noreferrer" style={{ color: "var(--accent)" }}>
+          Step-by-step for Claude, ChatGPT and others
+        </a>
       </p>
       {label && (
         <p className="text-xs flex items-center gap-1.5" style={{ color: "var(--muted)" }}>
