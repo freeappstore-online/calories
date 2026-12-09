@@ -1,6 +1,8 @@
 import { beforeEach, describe, expect, it, vi } from "vitest";
 import type { AppTool } from "@freeappstore/sdk/bridge";
-import { buildTools, type AiDeps } from "./aiTools";
+import { buildRemoteTools, buildTools, type AiDeps } from "./aiTools";
+// Not a public export: the hosted relay's own check, so the tools stay accepted after SDK upgrades.
+import { validateRuntimeTools } from "../../node_modules/@freeappstore/sdk/dist/runtime-protocol.js";
 import { getCustomFoods } from "./customFoods";
 import { shiftDate, today } from "./dates";
 import { assess } from "./ocr/chain";
@@ -309,5 +311,42 @@ describe("food log tools", () => {
     const out = await call("get_targets");
     expect(out.targets.calories).toBe(1800);
     expect(out.setByUser).toEqual(["calories"]);
+  });
+});
+
+describe("remote tools", () => {
+  const ctx = () => ({ signal: new AbortController().signal, deadline: Date.now() + 10_000 });
+  const remote = () => Object.fromEntries(buildRemoteTools(deps as unknown as AiDeps).map((t) => [t.name, t]));
+
+  it("offer only the food log, within the hosted relay's tool contract", () => {
+    const list = buildRemoteTools(deps as unknown as AiDeps);
+    expect(list.map((t) => t.name).sort()).toEqual(
+      ["add_entry", "create_custom_food", "get_day", "get_range_summary", "get_targets", "list_custom_foods", "lookup_barcode", "search_foods"].sort(),
+    );
+    expect(validateRuntimeTools(list.map(({ handler: _, ...def }) => def))).toBe(true);
+  });
+
+  it("return a tool's instruction as a result, since the relay hides thrown errors", async () => {
+    const out = (await remote().add_entry!.handler({ food_id: "nope", grams: 100 }, ctx())) as { error: string };
+    expect(out.error).toContain("search_foods");
+    expect(getLog(today()).entries).toHaveLength(0);
+  });
+
+  it("say a result is too large instead of failing on the relay's 12 KB limit", async () => {
+    const out = (await remote().get_range_summary!.handler({ from: shiftDate(today(), -300) }, ctx())) as { error: string };
+    expect(out.error).toMatch(/shorter date range/);
+  });
+
+  it("logs food and the screen hears of it", async () => {
+    const out = (await remote().add_entry!.handler({ name: "Flat white", calories: 120 }, ctx())) as { added: { name: string } };
+    expect(out.added.name).toBe("Flat white");
+    expect(deps.changed).toHaveBeenCalled();
+  });
+
+  it("does nothing once stopped", async () => {
+    const c = new AbortController();
+    c.abort();
+    await remote().add_entry!.handler({ name: "Flat white", calories: 120 }, { signal: c.signal, deadline: Date.now() + 10_000 });
+    expect(getLog(today()).entries).toHaveLength(0);
   });
 });

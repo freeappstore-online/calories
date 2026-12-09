@@ -1,6 +1,7 @@
 // The tools an AI on this computer can call through the FreeAppStore desktop app (see lib/useAiAccess.ts).
 // Errors are thrown as instructions: the AI reads them as-is. Results stay far below the bridge's 1 MB message cap.
 
+import { RUNTIME_LIMITS, type RuntimeSchema, type RuntimeTool } from "@freeappstore/sdk";
 import type { AppTool } from "@freeappstore/sdk/bridge";
 import { foods, servingSizes } from "../data";
 import { MICRO_DEFS, type CustomFood, type FoodEntry, type FoodItem, type MealType } from "../data/types";
@@ -422,7 +423,12 @@ function foodTools(deps: AiDeps): AppTool[] {
           fat: { type: "number", description: "g per serving" },
           fiber: { type: "number", description: "g per serving" },
           sugar: { type: "number", description: "g per serving" },
-          micros: { type: "object", description: "Per serving, keyed by nutrient, e.g. {\"sodium\": 190}.", additionalProperties: { type: "number" } },
+          micros: {
+            type: "object",
+            description: "Per serving, keyed by nutrient, e.g. {\"sodium\": 190}.",
+            properties: Object.fromEntries(MICRO_DEFS.map((m) => [m.key, { type: "number", description: m.unit }])),
+            additionalProperties: false,
+          },
           barcode: { type: "string", description: "The product's barcode (EAN/UPC), so the app finds this food again when it is scanned. Optional." },
         },
         required: ["name", "serving_grams", "calories"],
@@ -483,4 +489,46 @@ function foodTools(deps: AiDeps): AppTool[] {
 
 export function buildTools(deps: AiDeps): AppTool[] {
   return [...scanTools(deps), ...foodTools(deps)];
+}
+
+// ── Remote AI (fas.runtime, through mcp.freeappstore.online) ──
+
+/** The food log is what an assistant on the phone needs; the scan lab's photos and reports are far past the 12 KB a remote result may be */
+const REMOTE: Record<string, Pick<RuntimeTool, "readOnly" | "destructive">> = {
+  get_day: { readOnly: true, destructive: false },
+  get_range_summary: { readOnly: true, destructive: false },
+  search_foods: { readOnly: true, destructive: false },
+  add_entry: { readOnly: false, destructive: false },
+  list_custom_foods: { readOnly: true, destructive: false },
+  create_custom_food: { readOnly: false, destructive: false },
+  lookup_barcode: { readOnly: true, destructive: false },
+  get_targets: { readOnly: true, destructive: false },
+};
+
+/** Room for the relay's envelope around the result */
+const REMOTE_RESULT_BYTES = RUNTIME_LIMITS.maxResultBytes - 512;
+
+/** The food log tools for a remote assistant. The relay passes on a thrown error only as "tool_failed", so the
+ *  tools' instructions come back as an { error } result instead, as does a result too large to carry. */
+export function buildRemoteTools(deps: AiDeps): RuntimeTool[] {
+  return foodTools(deps)
+    .filter((t) => t.name in REMOTE)
+    .map((t) => ({
+      name: t.name,
+      description: t.description,
+      inputSchema: t.inputSchema as unknown as RuntimeSchema,
+      ...REMOTE[t.name]!,
+      handler: async (args, { signal }) => {
+        if (signal.aborted) return { error: "Stopped before it ran." };
+        try {
+          const result = await t.handler(args);
+          if (new TextEncoder().encode(JSON.stringify(result ?? null)).length > REMOTE_RESULT_BYTES) {
+            return { error: "The result is larger than a remote connection carries (about 12 KB). Ask for less: a shorter date range or a smaller limit." };
+          }
+          return result;
+        } catch (e) {
+          return { error: e instanceof Error ? e.message : String(e) };
+        }
+      },
+    }));
 }

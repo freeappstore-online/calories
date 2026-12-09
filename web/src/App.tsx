@@ -193,7 +193,7 @@ export default function App() {
 
   return (
     <TargetsContext.Provider value={goals}>
-    <div className="flex flex-col h-screen" style={{ background: "var(--paper)" }}>
+    <div className="flex flex-col h-dvh" style={{ background: "var(--paper)" }}>
       <h1 className="sr-only">Calorie Counter</h1>
 
       {/* Main scrollable area */}
