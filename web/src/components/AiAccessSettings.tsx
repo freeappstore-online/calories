@@ -22,7 +22,7 @@ const REMOTE_ERRORS: Record<string, string> = {
 type AiAccessSettingsProps = ReturnType<typeof useAiAccess>;
 
 /** The hosted connection: explicit connect, visible status, Stop */
-function RemoteAccess({ signedIn, remote, remoteError, connectRemote, stopRemote }: AiAccessSettingsProps) {
+function RemoteAccess({ allowed, signedIn, remote, remoteError, connectRemote, stopRemote }: AiAccessSettingsProps) {
   const live = remote === "connecting" || remote === "open";
   const label =
     remote === "connecting"
@@ -46,7 +46,7 @@ function RemoteAccess({ signedIn, remote, remoteError, connectRemote, stopRemote
         <li>
           Once: add FreeAppStore to your assistant with the address <code>https://mcp.freeappstore.online/mcp</code> and allow live app access when it asks.
         </li>
-        <li>Tap Connect remote AI below and wait for Connected.</li>
+        <li>Turn on Allow AI access above, tap Connect remote AI and wait for Connected.</li>
         <li>Ask your assistant: "List my open FreeAppStore apps", then for example "log a flat white for breakfast".</li>
       </ol>
       <p className="text-xs">
@@ -54,22 +54,30 @@ function RemoteAccess({ signedIn, remote, remoteError, connectRemote, stopRemote
           Step-by-step for Claude, ChatGPT and others
         </a>
       </p>
-      {label && (
-        <p className="text-xs flex items-center gap-1.5" style={{ color: "var(--muted)" }}>
-          <span aria-hidden className="inline-block rounded-full" style={{ width: 8, height: 8, background: remote === "open" ? "var(--success)" : live ? "var(--warning)" : "var(--error)" }} />
-          <span role="status" aria-live="polite" data-testid="remote-ai-status">
-            {label}
-          </span>
+      {!allowed ? (
+        <p className="text-xs" style={{ color: "var(--muted)" }}>
+          Turn on Allow AI access above to connect.
         </p>
+      ) : (
+        <>
+          {label && (
+            <p className="text-xs flex items-center gap-1.5" style={{ color: "var(--muted)" }}>
+              <span aria-hidden className="inline-block rounded-full" style={{ width: 8, height: 8, background: remote === "open" ? "var(--success)" : live ? "var(--warning)" : "var(--error)" }} />
+              <span role="status" aria-live="polite" data-testid="remote-ai-status">
+                {label}
+              </span>
+            </p>
+          )}
+          <button
+            type="button"
+            onClick={live ? stopRemote : connectRemote}
+            className="text-sm font-medium rounded-lg px-3 py-1.5"
+            style={{ border: "1px solid var(--line-strong)", color: "var(--ink)", background: "var(--paper)" }}
+          >
+            {live ? "Stop" : !signedIn ? "Sign in to connect remote AI" : remote === "off" ? "Connect remote AI" : "Connect again"}
+          </button>
+        </>
       )}
-      <button
-        type="button"
-        onClick={live ? stopRemote : connectRemote}
-        className="text-sm font-medium rounded-lg px-3 py-1.5"
-        style={{ border: "1px solid var(--line-strong)", color: "var(--ink)", background: "var(--paper)" }}
-      >
-        {live ? "Stop" : !signedIn ? "Sign in to connect remote AI" : remote === "off" ? "Connect remote AI" : "Connect again"}
-      </button>
     </div>
   );
 }
@@ -109,7 +117,7 @@ export default function AiAccessSettings(props: AiAccessSettingsProps) {
           )}
         </p>
       )}
-      {allowed && <RemoteAccess {...props} />}
+      <RemoteAccess {...props} />
     </div>
   );
 }
