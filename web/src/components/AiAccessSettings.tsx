@@ -1,5 +1,7 @@
+import { useMemo } from "react";
 import type { BridgeStatus } from "@freeappstore/sdk/bridge";
 import type { useAiAccess } from "../lib/useAiAccess";
+import { activationLimitReset } from "../lib/remoteQuota";
 
 const DESKTOP_URL = "https://freeappstore.online/download";
 const GUIDE_URL = "https://freeappstore.online/connect-ai#permissions";
@@ -12,8 +14,8 @@ const STATUS: Record<BridgeStatus, { label: string; dot: string }> = {
 };
 
 const REMOTE_ERRORS: Record<string, string> = {
-  global_daily_activation_limit: "Today's pilot limit is reached; try again after 00:00 UTC",
-  daily_activation_limit: "Your daily limit is reached; try again after 00:00 UTC",
+  global_daily_activation_limit: "The shared remote AI pilot allowance is reached",
+  daily_activation_limit: "Your account’s daily remote AI allowance is reached",
   session_limit_stop_another_session: "Too many open sessions; stop one on another device",
   signed_out: "Signed out",
   page_hidden: "Stopped when the page was closed",
@@ -24,6 +26,8 @@ type AiAccessSettingsProps = ReturnType<typeof useAiAccess>;
 /** The hosted connection: explicit connect, visible status, Stop */
 function RemoteAccess({ allowed, signedIn, remote, remoteError, connectRemote, stopRemote }: AiAccessSettingsProps) {
   const live = remote === "connecting" || remote === "open";
+  // Retain the reset corresponding to the reported denial, even if this page stays open overnight.
+  const quotaReset = useMemo(() => activationLimitReset(remoteError), [remoteError]);
   const label =
     remote === "connecting"
       ? "Connecting…"
@@ -81,6 +85,16 @@ function RemoteAccess({ allowed, signedIn, remote, remoteError, connectRemote, s
               </span>
             </p>
           )}
+          {quotaReset && (
+            <p className="text-xs" style={{ color: "var(--muted)" }}>
+              {remoteError === "global_daily_activation_limit"
+                ? "This allowance is shared across all FreeAppStore accounts. "
+                : "This allowance covers your account’s app connections. "}
+              Each successful app connection counts, even when an assistant cannot access it. The allowance resets at {quotaReset.toLocaleString(undefined, {
+                month: "short", day: "numeric", hour: "numeric", minute: "2-digit", timeZoneName: "short",
+              })} (00:00 UTC). Reconnecting your assistant does not reset it. Check availability if the allowance has been increased, or try after the reset.
+            </p>
+          )}
           {remote === "open" && (
             <p className="text-xs" style={{ color: "var(--muted)" }}>
               Assistant access: not verified here. This page is available, but your assistant must have live app permissions to use it. Ask it to list your
@@ -93,7 +107,7 @@ function RemoteAccess({ allowed, signedIn, remote, remoteError, connectRemote, s
             className="text-sm font-medium rounded-lg px-3 py-1.5"
             style={{ border: "1px solid var(--line-strong)", color: "var(--ink)", background: "var(--paper)" }}
           >
-            {live ? "Stop" : !signedIn ? "Sign in to connect remote AI" : remote === "off" ? "Connect remote AI" : "Connect again"}
+            {live ? "Stop" : !signedIn ? "Sign in to connect remote AI" : quotaReset ? "Check availability" : remote === "off" ? "Connect remote AI" : "Connect again"}
           </button>
         </>
       )}
