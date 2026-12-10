@@ -2,12 +2,12 @@ import type { BridgeStatus } from "@freeappstore/sdk/bridge";
 import type { useAiAccess } from "../lib/useAiAccess";
 
 const DESKTOP_URL = "https://freeappstore.online/download";
-const GUIDE_URL = "https://freeappstore.online/connect-ai";
+const GUIDE_URL = "https://freeappstore.online/connect-ai#permissions";
 
 const STATUS: Record<BridgeStatus, { label: string; dot: string }> = {
   off: { label: "Off", dot: "var(--muted)" },
   connecting: { label: "Desktop app not running", dot: "var(--warning)" },
-  connected: { label: "Connected", dot: "var(--success)" },
+  connected: { label: "Desktop app connected", dot: "var(--success)" },
   rejected: { label: "Rejected by the desktop app", dot: "var(--error)" },
 };
 
@@ -28,7 +28,7 @@ function RemoteAccess({ allowed, signedIn, remote, remoteError, connectRemote, s
     remote === "connecting"
       ? "Connecting…"
       : remote === "open"
-        ? "Connected"
+        ? "App session available"
         : remote === "off"
           ? null
           : (REMOTE_ERRORS[remoteError ?? ""] ?? `Disconnected${remoteError ? ` (${remoteError})` : ""}`);
@@ -44,11 +44,24 @@ function RemoteAccess({ allowed, signedIn, remote, remoteError, connectRemote, s
       </p>
       <ol className="text-xs list-decimal pl-5 space-y-1" style={{ color: "var(--muted)" }}>
         <li>
-          Once: add FreeAppStore to your assistant with the address <code>https://mcp.freeappstore.online/mcp</code> and allow live app access when it asks.
+          Once: add FreeAppStore to your assistant with the address <code>https://mcp.freeappstore.online/mcp</code>. Use the same FreeAppStore account as
+          Calories and allow reading and changing live app data when asked.
         </li>
-        <li>Turn on Allow AI access above, tap Connect remote AI and wait for Connected.</li>
-        <li>Ask your assistant: "List my open FreeAppStore apps", then for example "log a flat white for breakfast".</li>
+        <li>Turn on Allow AI access above, tap Connect remote AI and wait for App session available. Keep this page open.</li>
+        <li>
+          Ask your assistant to check its FreeAppStore connection permissions, then "List my open FreeAppStore apps". Once it finds this Calories session,
+          ask it to read your log or add a meal.
+        </li>
       </ol>
+      <details className="text-xs" style={{ color: "var(--muted)" }}>
+        <summary className="cursor-pointer">Assistant says access is denied?</summary>
+        <p className="mt-1">
+          Your assistant needs permission to read live app data (<code>app_read</code>) and to log meals (<code>app_write</code>). An app catalog or a
+          read-only connection may only have access to published app information. Check the connector supports and requests live app access, then reconnect
+          the account in your assistant and approve those permissions. If they are missing from the approval page, the connector configuration needs updating
+          first. Refreshing tools or reconnecting the same configuration will not add them.
+        </p>
+      </details>
       <p className="text-xs">
         <a href={GUIDE_URL} target="_blank" rel="noopener noreferrer" style={{ color: "var(--accent)" }}>
           Step-by-step for Claude, ChatGPT and others
@@ -66,6 +79,12 @@ function RemoteAccess({ allowed, signedIn, remote, remoteError, connectRemote, s
               <span role="status" aria-live="polite" data-testid="remote-ai-status">
                 {label}
               </span>
+            </p>
+          )}
+          {remote === "open" && (
+            <p className="text-xs" style={{ color: "var(--muted)" }}>
+              Assistant access: not verified here. This page is available, but your assistant must have live app permissions to use it. Ask it to list your
+              open apps to check its access.
             </p>
           )}
           <button
