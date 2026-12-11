@@ -19,13 +19,20 @@ const REMOTE_ERRORS: Record<string, string> = {
   session_limit_stop_another_session: "Too many open sessions; stop one on another device",
   signed_out: "Signed out",
   page_hidden: "Stopped when the page was closed",
+  page_frozen: "Waiting for this app to return",
+  credential_changed: "Refreshing this account’s connection",
+  offline: "Waiting for a network connection",
+  reconnect_exhausted: "Automatic reconnect paused; try again when the connection is stable",
+  availability_retry_exhausted: "Automatic reconnect paused; try again when the connection is stable",
+  account_changed: "Account changed; enable automatic access again for this account",
 };
 
 type AiAccessSettingsProps = ReturnType<typeof useAiAccess>;
 
-/** The hosted connection: explicit connect, visible status, Stop */
-function RemoteAccess({ allowed, signedIn, remote, remoteError, connectRemote, stopRemote }: AiAccessSettingsProps) {
+/** Hosted availability requires its own explicit, account-bound consent. */
+function RemoteAccess({ allowed, signedIn, remote, remoteError, automatic, preferenceError, setAutomatic, connectRemote, stopRemote }: AiAccessSettingsProps) {
   const live = remote === "connecting" || remote === "open";
+  const needsSignIn = !signedIn || remoteError === "signed_out";
   // Retain the reset corresponding to the reported denial, even if this page stays open overnight.
   const quotaReset = useMemo(() => activationLimitReset(remoteError), [remoteError]);
   const label =
@@ -35,6 +42,8 @@ function RemoteAccess({ allowed, signedIn, remote, remoteError, connectRemote, s
         ? "App session available"
         : remote === "off"
           ? null
+          : automatic && remoteError === "page_hidden"
+            ? "Waiting for this app to return"
           : (REMOTE_ERRORS[remoteError ?? ""] ?? `Disconnected${remoteError ? ` (${remoteError})` : ""}`);
   return (
     <div className="space-y-2 pt-3" style={{ borderTop: "1px solid var(--line)" }}>
@@ -43,20 +52,44 @@ function RemoteAccess({ allowed, signedIn, remote, remoteError, connectRemote, s
       </h3>
       <p className="text-xs" style={{ color: "var(--muted)" }}>
         Let an assistant connected to FreeAppStore (Claude, ChatGPT and others, at mcp.freeappstore.online) read your food log and targets and add entries and
-        foods while this page is open. What it reads goes to that assistant's provider. Scan lab photos are not shared. It stays connected until you stop it,
-        close the page or leave it unused for two minutes.
+        foods while this page is running. What it reads goes to that assistant's provider. Scan lab photos are not shared. Turn on automatic access below
+        to make this app available whenever you open it, or connect just for now.
       </p>
       <ol className="text-xs list-decimal pl-5 space-y-1" style={{ color: "var(--muted)" }}>
         <li>
           Once: add FreeAppStore to your assistant with the address <code>https://mcp.freeappstore.online/mcp</code>. Use the same FreeAppStore account as
           Calories and allow reading and changing live app data when asked.
         </li>
-        <li>Turn on Allow AI access above, tap Connect remote AI and wait for App session available. Keep this page open.</li>
+        <li>Turn on Allow AI access above, then enable automatic access below or tap Connect just for now. Wait for App session available.</li>
         <li>
           Ask your assistant to check its FreeAppStore connection permissions, then "List my open FreeAppStore apps". Once it finds this Calories session,
           ask it to read your log or add a meal.
         </li>
       </ol>
+      <label className="flex items-start gap-2 text-sm font-medium cursor-pointer" style={{ color: "var(--ink)" }}>
+        <input
+          type="checkbox"
+          role="switch"
+          checked={automatic}
+          disabled={!allowed || (needsSignIn && !automatic)}
+          onChange={(event) => setAutomatic(event.target.checked)}
+          style={{ accentColor: "var(--accent)", marginTop: 3 }}
+        />
+        Automatically allow remote AI while this app is open
+      </label>
+      <p className="text-xs" style={{ color: "var(--muted)" }}>
+        This separate choice is remembered for your account in this browser. It advertises Calories when you open or return to it, within platform limits.
+        Turning it off, signing out, changing accounts or stopping access prevents automatic connections. Closing the page stops this session. A browser
+        may suspend an app in the background; commands are not queued while it is unavailable.
+        {needsSignIn && " Sign in below to make this account available."}
+      </p>
+      {preferenceError && (
+        <p role="alert" className="text-xs" style={{ color: "var(--warning)" }}>
+          {preferenceError === "enable_not_saved"
+            ? "This browser could not save automatic access. It applies only to this visit."
+            : "Access is stopped now, but automatic access could not be disabled for future visits. Allow site storage, then turn automatic access off again."}
+        </p>
+      )}
       <details className="text-xs" style={{ color: "var(--muted)" }}>
         <summary className="cursor-pointer">Assistant says access is denied?</summary>
         <p className="mt-1">
@@ -101,14 +134,24 @@ function RemoteAccess({ allowed, signedIn, remote, remoteError, connectRemote, s
               open apps to check its access.
             </p>
           )}
+          {automatic && (
+            <p className="text-xs" style={{ color: "var(--muted)" }}>
+              Automatic access is enabled for this account. Your assistant still needs its own permission to use live app data.
+            </p>
+          )}
           <button
             type="button"
             onClick={live ? stopRemote : connectRemote}
             className="text-sm font-medium rounded-lg px-3 py-1.5"
             style={{ border: "1px solid var(--line-strong)", color: "var(--ink)", background: "var(--paper)" }}
           >
-            {live ? "Stop" : !signedIn ? "Sign in to connect remote AI" : quotaReset ? "Check availability" : remote === "off" ? "Connect remote AI" : "Connect again"}
+            {live ? automatic ? "Stop and turn off automatic access" : "Stop" : needsSignIn ? "Sign in to connect remote AI" : quotaReset ? "Check availability" : automatic ? "Retry automatic access" : remote === "off" ? "Connect just for now" : "Connect again"}
           </button>
+          {!automatic && (
+            <p className="text-xs" style={{ color: "var(--muted)" }}>
+              A temporary connection expires after two minutes without assistant activity. Automatic access does not expire just because it is idle.
+            </p>
+          )}
         </>
       )}
     </div>
@@ -127,7 +170,7 @@ export default function AiAccessSettings(props: AiAccessSettingsProps) {
         </h2>
         <p className="text-xs mt-1" style={{ color: "var(--muted)" }}>
           Let an AI on this computer, such as Claude, read and edit your food log and scan lab through the FreeAppStore desktop app. It can see your
-          log, targets and scan lab photos, and can add entries and foods. Your data stays in this browser. It is off until you turn it on.
+          log, targets and scan lab photos, and can add entries and foods. Your food log is stored in this browser. It is off until you turn it on.
         </p>
         <p className="text-xs mt-1" style={{ color: "var(--muted)" }}>
           On a phone, or without the desktop app, use Remote AI below.

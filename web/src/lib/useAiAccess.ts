@@ -1,10 +1,11 @@
 import { useCallback, useEffect, useRef, useState } from "react";
-import type { RuntimeSession, RuntimeStatus } from "@freeappstore/sdk";
+import type { RuntimeStatus } from "@freeappstore/sdk";
 import { exposeTools, type BridgeStatus, type ToolBridge } from "@freeappstore/sdk/bridge";
 import { buildRemoteTools, buildTools, DATA_CHANGED_EVENT, type AiDeps } from "./aiTools";
 import { fas } from "./fas";
 import { ensureEnginesChecked, readyEngines } from "./ocr/engines";
 import { runItem } from "./scanLab/run";
+import { REMOTE_AUTO_KEY, RemoteAiAccess, type RemoteAccessState } from "./remoteAiAccess";
 
 // Not "calories_…": backups copy every key with that prefix, and restoring a backup must never switch AI access on.
 const STORAGE_KEY = "calories-ai-access";
@@ -25,48 +26,61 @@ const deps: AiDeps = {
 
 export type RemoteStatus = RuntimeStatus | "off";
 
-/** "Allow AI access" toggle: offers the scan lab and food log tools to the FreeAppStore desktop app while on, and the food
- *  log to a remote assistant through mcp.freeappstore.online once the user explicitly connects (never on load). Off by default. */
+/** Desktop access and separately consented, account-bound remote access. Both are off by default. */
 export function useAiAccess() {
   const [allowed, setAllowed] = useState(loadAllowed);
+  const allowedRef = useRef(allowed);
+  allowedRef.current = allowed;
   const [status, setStatus] = useState<BridgeStatus>("off");
   const bridgeRef = useRef<ToolBridge | null>(null);
-  const [signedIn, setSignedIn] = useState(() => !!fas.auth.user);
-  const [remote, setRemote] = useState<RemoteStatus>("off");
-  const [remoteError, setRemoteError] = useState<string | null>(null);
-  const sessionRef = useRef<RuntimeSession | null>(null);
+  const [accountId, setAccountId] = useState(() => fas.auth.user?.id ?? null);
+  const [access, setAccess] = useState<RemoteAccessState>({ automatic: false, remote: "off", remoteError: null, preferenceError: null });
+  const remoteRef = useRef<RemoteAiAccess | null>(null);
 
-  const stopRemote = useCallback(() => {
-    const session = sessionRef.current;
-    sessionRef.current = null;
-    session?.stop();
-    setRemote("off");
-    setRemoteError(null);
+  useEffect(() => {
+    const common = () => ({
+      label: /Mobi|Android|iPhone|iPad/i.test(navigator.userAgent) ? "My phone" : "My browser",
+      tools: buildRemoteTools(deps),
+    });
+    const remote = new RemoteAiAccess({
+      // Access storage inside the controller's guarded calls (it may be blocked by the browser).
+      storage: {
+        getItem: (key) => localStorage.getItem(key),
+        setItem: (key, value) => localStorage.setItem(key, value),
+        removeItem: (key) => localStorage.removeItem(key),
+      },
+      manual: (onStatus) => fas.runtime.expose({ ...common(), onStatus }),
+      available: (id, onStatus) => fas.runtime.keepAvailable({ ...common(), accountId: id, onStatus }),
+      changed: setAccess,
+    });
+    remoteRef.current = remote;
+    const id = fas.auth.user?.id ?? null;
+    remote.configure(allowedRef.current, id);
+    setAccountId(id);
+    return () => {
+      remoteRef.current = null;
+      remote.dispose();
+    };
   }, []);
 
+  const stopRemote = useCallback(() => remoteRef.current?.stop(), []);
+
+  const setAutomatic = useCallback((on: boolean) => remoteRef.current?.setAutomatic(on), []);
+
   const connectRemote = useCallback(() => {
-    if (!fas.auth.user) {
+    if (!fas.auth.user || access.remoteError === "signed_out") {
       fas.auth.signIn();
       return;
     }
-    sessionRef.current?.stop();
-    setRemoteError(null);
-    try {
-      const session = fas.runtime.expose({
-        label: /Mobi|Android|iPhone|iPad/i.test(navigator.userAgent) ? "My phone" : "My browser",
-        tools: buildRemoteTools(deps),
-        onStatus: (s) => {
-          if (sessionRef.current !== session) return;
-          setRemote(s);
-          if (s === "closed" || s === "error") setRemoteError(session.error?.code ?? null);
-        },
-      });
-      sessionRef.current = session;
-      setRemote(session.status);
-    } catch (e) {
-      setRemote("error");
-      setRemoteError((e as { code?: string }).code ?? "unavailable");
-    }
+    remoteRef.current?.connect();
+  }, [access.remoteError]);
+
+  const changeAllowed = useCallback((on: boolean) => {
+    allowedRef.current = on;
+    try { localStorage.setItem(STORAGE_KEY, on ? "1" : "0"); } catch { /* handled by remote consent's separate notice */ }
+    // Stop remote dispatch immediately, before React runs the effect for the changed setting.
+    if (!on) remoteRef.current?.configure(false, fas.auth.user?.id ?? null);
+    setAllowed(on);
   }, []);
 
   useEffect(() => {
@@ -77,25 +91,47 @@ export function useAiAccess() {
     }
     if (!allowed) {
       bridgeRef.current?.setEnabled(false);
-      stopRemote();
       return;
     }
     ensureEnginesChecked();
     if (bridgeRef.current) bridgeRef.current.setEnabled(true);
     // appId: off <id>.freeappstore.online (local dev, preview) the bridge needs it; on the store it is the same
     else bridgeRef.current = exposeTools({ appId: "calories", tools: buildTools(deps), onStatus: setStatus });
-  }, [allowed, stopRemote]);
+  }, [allowed]);
 
-  useEffect(() => fas.auth.onChange((user) => setSignedIn(!!user)), []);
+  useEffect(() => {
+    remoteRef.current?.configure(allowed, fas.auth.user?.id ?? null);
+  }, [allowed]);
+
+  useEffect(() => fas.auth.onChange((user) => {
+    const id = user?.id ?? null;
+    // Revoke synchronously on logout/account change, including before a state update renders.
+    remoteRef.current?.configure(allowedRef.current, id);
+    setAccountId(id);
+  }), []);
+
+  useEffect(() => {
+    const changed = (event: StorageEvent) => {
+      if (event.key === STORAGE_KEY || event.key === null) {
+        const on = loadAllowed();
+        allowedRef.current = on;
+        if (!on) bridgeRef.current?.setEnabled(false);
+        remoteRef.current?.configure(on, fas.auth.user?.id ?? null);
+        setAllowed(on);
+      }
+      if (event.key === REMOTE_AUTO_KEY || event.key === null) remoteRef.current?.syncConsent();
+    };
+    window.addEventListener("storage", changed);
+    return () => window.removeEventListener("storage", changed);
+  }, []);
 
   useEffect(
     () => () => {
       bridgeRef.current?.close();
       bridgeRef.current = null;
-      sessionRef.current?.stop();
     },
     [],
   );
 
-  return { allowed, setAllowed, status, signedIn, remote, remoteError, connectRemote, stopRemote };
+  return { allowed, setAllowed: changeAllowed, status, signedIn: !!accountId, remote: access.remote, remoteError: access.remoteError, automatic: access.automatic, preferenceError: access.preferenceError, setAutomatic, connectRemote, stopRemote };
 }
