@@ -1,6 +1,7 @@
 import { useState } from "react";
 import type { UserProfile, ActivityLevel, WeightGoal, Sex, TargetOverrides } from "../data/types";
 import BackupSection from "./BackupSection";
+import AccountSection from "./AccountSection";
 import AiAccessSettings from "./AiAccessSettings";
 import LabelScannerSettings from "./LabelScannerSettings";
 import type { useAiAccess } from "../lib/useAiAccess";
@@ -112,6 +113,8 @@ export default function ProfileView({ profile, onSave, overrides, onOverridesCha
           {useImperial ? "Imperial" : "Metric"}
         </button>
       </div>
+
+      <AccountSection />
 
       {/* Basic info */}
       <div
