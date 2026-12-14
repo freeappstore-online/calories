@@ -14,11 +14,13 @@ export default function PortionStepsSettings() {
     return Object.fromEntries(FIELDS.map((f) => [f.key, String(s[f.key])])) as Record<keyof Settings, string>;
   });
 
+  const [failed, setFailed] = useState(false);
+
   const update = (key: keyof Settings, value: string) => {
     const next = { ...text, [key]: value };
     setText(next);
     const values = Object.fromEntries(FIELDS.map((f) => [f.key, Math.round(Number(next[f.key]))]));
-    if (FIELDS.every((f) => values[f.key]! >= 1)) saveSettings(values as unknown as Settings);
+    if (FIELDS.every((f) => values[f.key]! >= 1)) setFailed(!saveSettings(values as unknown as Settings));
   };
 
   return (
@@ -56,6 +58,11 @@ export default function PortionStepsSettings() {
           </label>
         );
       })}
+      {failed && (
+        <p role="alert" className="text-xs" style={{ color: "var(--error)" }}>
+          Could not save: browser storage is full or unavailable.
+        </p>
+      )}
     </div>
   );
 }

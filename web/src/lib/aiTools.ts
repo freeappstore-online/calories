@@ -4,12 +4,12 @@
 import { RUNTIME_LIMITS, type RuntimeSchema, type RuntimeTool } from "@freeappstore/sdk";
 import type { AppTool } from "@freeappstore/sdk/bridge";
 import { foods, servingSizes } from "../data";
-import { MACRO_KEYS, MICRO_DEFS, type CustomFood, type FoodEntry, type FoodItem, type MacroKey, type MealType, type MicroKey } from "../data/types";
+import { MACRO_KEYS, MICRO_DEFS, type CustomFood, type DailyLog, type FoodEntry, type FoodItem, type MacroKey, type MealType, type MicroKey } from "../data/types";
 import { normalizeBarcode } from "./barcode/gtin";
 import { lookupBarcode, OFF_ATTRIBUTION } from "./barcode/off";
 import { buildCustomFood, customFoodByBarcode, findFood, getCustomFoods, isValidGrams, MAX_CUSTOM_VALUE, MAX_GRAMS, MIN_GRAMS, saveCustomFood, servingsFor } from "./customFoods";
 import { shiftDate, today, toDateString } from "./dates";
-import { defaultMealForTime } from "./entryEdit";
+import { defaultMealForTime, rescaleEntry } from "./entryEdit";
 import { matchesQuery, normalizeSearch, sameWord, searchWords } from "./foodSearch";
 import { parseLabel } from "./labelParser";
 import { countUnknownMacros, scaleMicros, scaleNutrition, sumEntries, sumMicros } from "./nutrition";
@@ -17,7 +17,7 @@ import type { EngineId, OcrLine } from "./ocr/types";
 import { describeScan, type CorrectKey } from "./scanLab/accuracy";
 import { getJobState } from "./scanLab/jobState";
 import { accuracyReport, blobToDataUrl, getItem, itemReport, itemSummary, labAccuracy, listItems, PHOTO_KINDS, setCorrect, storageBytes, type LabItem, type PhotoKind } from "./scanLab/store";
-import { getLog, getProfile, getTargetOverrides, saveLog } from "./storage";
+import { getAllLogs, getLog, getProfile, getTargetOverrides, saveLog } from "./storage";
 import { computeTargets } from "./targets";
 
 /** Fires after a tool changed the log, the custom foods or the lab, so the screen shows it live */
@@ -318,6 +318,33 @@ const foodOut = (f: FoodItem) => ({
 
 const customOut = (f: CustomFood) => ({ ...foodOut(f), servingLabel: f.servingLabel, servingGrams: f.servingGrams, ...(f.barcode ? { barcode: f.barcode } : {}) });
 
+/** An entry by id, on whichever day it is */
+function entryArg(id: unknown): { log: DailyLog; entry: FoodEntry } {
+  for (const date of Object.keys(getAllLogs())) {
+    const log = getLog(date);
+    const entry = log.entries.find((e) => e.id === id);
+    if (entry) return { log, entry };
+  }
+  throw new Error(`There is no entry with id "${String(id)}". Call get_day for that day and use an id from the result.`);
+}
+
+/** Save a day's new entries and report its totals */
+function saveDay(deps: AiDeps, date: string, entries: FoodEntry[]) {
+  if (!saveLog({ date, entries })) throw new Error("Could not save: the browser's storage is full or unavailable. Nothing was changed.");
+  deps.changed();
+  return { date, totals: sumEntries(entries), ...unknownOut(entries), targets: targetsOut() };
+}
+
+const entryDetail = (e: FoodEntry) => ({
+  ...entryOut(e),
+  micronutrients: Object.fromEntries(Object.entries(e.micros ?? {}).flatMap(([k, v]) => (v === null ? [] : [[k, r1(v)]]))),
+});
+
+const entryName = (value: unknown): string => {
+  if (typeof value !== "string" || !value.trim()) throw new Error("A quick add needs a name, e.g. \"Coffee with milk\". For a known food pass food_id and grams instead.");
+  return value.trim().slice(0, 60);
+};
+
 function foodTools(deps: AiDeps): AppTool[] {
   const date = { type: "string", description: "Day as YYYY-MM-DD. Default today." };
   return [
@@ -396,7 +423,7 @@ function foodTools(deps: AiDeps): AppTool[] {
       description:
         "Log food. Call search_foods first: a known food (food_id and grams) records full nutrition. Only when nothing matches, quick add with name, calories " +
         "and every other nutrient you know, as totals for the portion eaten, not per 100 g. What you leave out is recorded as unknown. " +
-        "Shows live in the app and can be edited or deleted there. Returns the entry and the day's new totals.",
+        "Fix mistakes with update_entry, not a second entry. Returns the entry and the day's new totals.",
       inputSchema: {
         type: "object",
         properties: {
@@ -423,11 +450,10 @@ function foodTools(deps: AiDeps): AppTool[] {
           if (!isValidGrams(grams)) throw new Error(`grams must be from ${MIN_GRAMS} to ${MAX_GRAMS}.`);
           entry = { id: crypto.randomUUID(), foodId: food.id, name: food.name, meal, portionGrams: grams, ...scaleNutrition(food, grams), micros: scaleMicros(food, grams) };
         } else if (a.name !== undefined || a.calories !== undefined) {
-          if (typeof a.name !== "string" || !a.name.trim()) throw new Error("A quick add needs a name, e.g. \"Coffee with milk\". For a known food pass food_id and grams instead.");
           entry = {
             id: crypto.randomUUID(),
             foodId: null,
-            name: a.name.trim().slice(0, 60),
+            name: entryName(a.name),
             meal,
             portionGrams: 0,
             calories: numberArg(a.calories, "calories", { required: true })!,
@@ -437,16 +463,54 @@ function foodTools(deps: AiDeps): AppTool[] {
         } else {
           throw new Error("Pass either food_id and grams (a known food, see search_foods), or name and calories (a quick add).");
         }
-        const log = getLog(day);
-        const entries = [...log.entries, entry];
-        try {
-          saveLog({ ...log, entries });
-        } catch {
-          throw new Error("Could not save the entry: the browser's storage is full or unavailable. Nothing was logged.");
+        return { added: entryDetail(entry), day: saveDay(deps, day, [...getLog(day).entries, entry]) };
+      },
+    },
+    {
+      name: "update_entry",
+      description:
+        "Correct a logged entry; only the fields passed change. A food entry (grams above 0) takes grams and meal: its nutrition follows the portion. " +
+        "A quick add takes name, calories, nutrients (totals for the portion) and meal.",
+      inputSchema: {
+        type: "object",
+        properties: {
+          entry_id: { type: "string", description: "Entry id from get_day or add_entry." },
+          grams: { type: "number", description: "New portion." },
+          name: { type: "string" },
+          calories: { type: "number" },
+          ...Object.fromEntries(MACRO_KEYS.map((k) => [k, { type: "number" }])),
+          micros: microsSchema("Added to those already recorded."),
+          meal: { type: "string", enum: MEALS },
+        },
+        required: ["entry_id"],
+        additionalProperties: false,
+      },
+      handler: ({ entry_id, meal, ...a }) => {
+        const { log, entry } = entryArg(entry_id);
+        const given = Object.keys(a).filter((k) => a[k] !== undefined && a[k] !== null);
+        if (given.length === 0 && !meal) throw new Error("Pass at least one field to change, e.g. grams or meal.");
+        let next: FoodEntry;
+        if (entry.portionGrams > 0) {
+          const fixed = given.filter((k) => k !== "grams");
+          if (fixed.length > 0) throw new Error(`"${entry.name}" was logged from a food, so ${fixed.join(", ")} cannot be set. Change grams, or delete the entry and add the right one.`);
+          const grams = numberArg(a.grams, "grams", { min: MIN_GRAMS, max: MAX_GRAMS });
+          next = grams === undefined ? entry : rescaleEntry(entry, grams);
+        } else {
+          if (given.includes("grams")) throw new Error(`"${entry.name}" is a quick add without a weight, so grams cannot be set. Change its calories and nutrients instead.`);
+          const numbers = Object.fromEntries(TOTAL_KEYS.filter((k) => given.includes(k)).map((k) => [k, numberArg(a[k], k)]));
+          next = { ...entry, ...numbers, ...(given.includes("name") ? { name: entryName(a.name) } : {}), micros: { ...entry.micros, ...microsArg(a.micros) } };
         }
-        deps.changed();
-        const micronutrients = Object.fromEntries(Object.entries(entry.micros ?? {}).flatMap(([k, v]) => (v === null ? [] : [[k, r1(v)]])));
-        return { added: { ...entryOut(entry), micronutrients }, day: { date: day, totals: sumEntries(entries), ...unknownOut(entries), targets: targetsOut() } };
+        if (meal) next = { ...next, meal: mealArg(meal) };
+        return { updated: entryDetail(next), day: saveDay(deps, log.date, log.entries.map((e) => (e.id === entry.id ? next : e))) };
+      },
+    },
+    {
+      name: "delete_entry",
+      description: "Delete a logged entry for good, such as a duplicate. To correct one, use update_entry.",
+      inputSchema: { type: "object", properties: { entry_id: { type: "string", description: "Entry id from get_day or add_entry." } }, required: ["entry_id"], additionalProperties: false },
+      handler: ({ entry_id }) => {
+        const { log, entry } = entryArg(entry_id);
+        return { deleted: entryDetail(entry), day: saveDay(deps, log.date, log.entries.filter((e) => e.id !== entry.id)) };
       },
     },
     {
@@ -535,6 +599,9 @@ const REMOTE: Record<string, Pick<RuntimeTool, "readOnly" | "destructive">> = {
   get_range_summary: { readOnly: true, destructive: false },
   search_foods: { readOnly: true, destructive: false },
   add_entry: { readOnly: false, destructive: false },
+  update_entry: { readOnly: false, destructive: false },
+  // The platform asks for the separate app_destructive permission
+  delete_entry: { readOnly: false, destructive: true },
   list_custom_foods: { readOnly: true, destructive: false },
   create_custom_food: { readOnly: false, destructive: false },
   lookup_barcode: { readOnly: true, destructive: false },

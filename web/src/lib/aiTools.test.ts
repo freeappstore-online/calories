@@ -69,7 +69,7 @@ async function labItem(): Promise<LabItem> {
 
 it("offers every tool the issue asks for, each with a description and an object schema", () => {
   expect(Object.keys(tools).sort()).toEqual(
-    ["add_entry", "create_custom_food", "get_day", "get_range_summary", "get_scan", "get_scan_photo", "get_targets", "list_custom_foods", "list_scans", "lookup_barcode", "parse_text", "rerun_scan", "search_foods", "set_correct_values"].sort(),
+    ["add_entry", "create_custom_food", "delete_entry", "get_day", "get_range_summary", "get_scan", "get_scan_photo", "get_targets", "list_custom_foods", "list_scans", "lookup_barcode", "parse_text", "rerun_scan", "search_foods", "set_correct_values", "update_entry"].sort(),
   );
   for (const t of Object.values(tools)) {
     expect(t.description.length).toBeGreaterThan(30);
@@ -249,9 +249,48 @@ describe("food log tools", () => {
     expect(await fails("add_entry", { name: "x", calories: 1, micros: { iron: -2 } })).toMatch(/iron must be/);
     expect(await fails("add_entry", { name: "x", calories: 1, sugar: "14" })).toMatch(/sugar must be/);
     vi.spyOn(localStorage, "setItem").mockImplementation(() => { throw new Error("QuotaExceededError"); });
-    expect(await fails("add_entry", { name: "x", calories: 1 })).toMatch(/Nothing was logged/);
+    expect(await fails("add_entry", { name: "x", calories: 1 })).toMatch(/Nothing was changed/);
     expect(getLog(day).entries).toHaveLength(0);
     expect(deps.changed).not.toHaveBeenCalled();
+  });
+
+  it("update_entry rescales a food, and fills in a quick add without touching the rest", async () => {
+    const { foods } = await call("search_foods", { query: "banana", limit: 1 });
+    const { added } = await call("add_entry", { food_id: foods[0].id, grams: 100, date: "2026-01-05" });
+    const bigger = await call("update_entry", { entry_id: added.id, grams: 200, meal: "lunch" });
+    expect(bigger.updated).toMatchObject({ id: added.id, grams: 200, meal: "lunch", calories: 2 * added.calories });
+    expect(bigger.day.date).toBe("2026-01-05");
+    expect(getLog("2026-01-05").entries).toHaveLength(1);
+
+    const quick = (await call("add_entry", { name: "Banana", calories: 105, carbs: 27, micros: { iron: 0.3 } })).added;
+    const fixed = await call("update_entry", { entry_id: quick.id, fiber: 3.1, sugar: 14.4, micros: { potassium: 422 } });
+    expect(fixed.updated).toMatchObject({ name: "Banana", calories: 105, carbs: 27, fiber: 3.1, sugar: 14.4, protein: null, micronutrients: { iron: 0.3, potassium: 422 } });
+    expect(fixed.day.totals.sugar).toBe(14.4);
+  });
+
+  it("delete_entry removes only that entry", async () => {
+    const a = (await call("add_entry", { name: "Tea", calories: 20 })).added;
+    const b = (await call("add_entry", { name: "Toast", calories: 90 })).added;
+    const out = await call("delete_entry", { entry_id: a.id });
+    expect(out).toMatchObject({ deleted: { name: "Tea" }, day: { totals: { calories: 90 } } });
+    expect(getLog(day).entries.map((e) => e.id)).toEqual([b.id]);
+  });
+
+  it("update_entry and delete_entry errors are instructions and change nothing", async () => {
+    const { foods } = await call("search_foods", { query: "banana", limit: 1 });
+    const food = (await call("add_entry", { food_id: foods[0].id, grams: 100 })).added;
+    const quick = (await call("add_entry", { name: "Tea", calories: 20 })).added;
+    const before = JSON.stringify(getLog(day));
+    expect(await fails("update_entry", { entry_id: "nope", grams: 5 })).toMatch(/get_day/);
+    expect(await fails("delete_entry", { entry_id: "nope" })).toMatch(/get_day/);
+    expect(await fails("update_entry", { entry_id: food.id })).toMatch(/at least one field/);
+    expect(await fails("update_entry", { entry_id: food.id, sugar: 3 })).toMatch(/sugar cannot be set/);
+    expect(await fails("update_entry", { entry_id: food.id, grams: 0 })).toMatch(/grams must be/);
+    expect(await fails("update_entry", { entry_id: quick.id, grams: 50 })).toMatch(/quick add/);
+    expect(await fails("update_entry", { entry_id: quick.id, name: " " })).toMatch(/needs a name/);
+    vi.spyOn(localStorage, "setItem").mockImplementation(() => { throw new Error("QuotaExceededError"); });
+    expect(await fails("delete_entry", { entry_id: quick.id })).toMatch(/Nothing was changed/);
+    expect(JSON.stringify(getLog(day))).toBe(before);
   });
 
   it("search_foods finds plurals, loose wording and punctuation", async () => {
@@ -370,7 +409,7 @@ describe("remote tools", () => {
   it("offer only the food log, within the hosted relay's tool contract", () => {
     const list = buildRemoteTools(deps as unknown as AiDeps);
     expect(list.map((t) => t.name).sort()).toEqual(
-      ["add_entry", "create_custom_food", "get_day", "get_range_summary", "get_targets", "list_custom_foods", "lookup_barcode", "search_foods"].sort(),
+      ["add_entry", "create_custom_food", "delete_entry", "get_day", "get_range_summary", "get_targets", "list_custom_foods", "lookup_barcode", "search_foods", "update_entry"].sort(),
     );
     expect(validateRuntimeTools(list.map(({ handler: _, ...def }) => def))).toBe(true);
   });
@@ -390,6 +429,10 @@ describe("remote tools", () => {
     const out = (await remote().add_entry!.handler({ name: "Flat white", calories: 120 }, ctx())) as { added: { name: string } };
     expect(out.added.name).toBe("Flat white");
     expect(deps.changed).toHaveBeenCalled();
+  });
+
+  it("marks only delete_entry destructive, so it needs its own permission", () => {
+    expect(buildRemoteTools(deps as unknown as AiDeps).filter((t) => t.destructive).map((t) => t.name)).toEqual(["delete_entry"]);
   });
 
   it("does nothing once stopped", async () => {

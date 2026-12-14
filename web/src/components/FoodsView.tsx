@@ -8,8 +8,8 @@ import Modal from "./Modal";
 interface FoodsViewProps {
   /** The currently selected log day (YYYY-MM-DD) */
   date: string;
-  /** Adds the entry to the log of the currently selected day */
-  onAdd: (entry: FoodEntry) => void;
+  /** Adds the entry to the log of the currently selected day; false when it could not be saved */
+  onAdd: (entry: FoodEntry) => boolean;
 }
 
 /** Illustrated library of common foods with full nutrition facts */
@@ -24,7 +24,7 @@ export default function FoodsView({ date, onAdd }: FoodsViewProps) {
   useEffect(() => () => clearTimeout(toastTimer.current), []);
 
   const handleAdd = (entry: FoodEntry) => {
-    onAdd(entry);
+    if (!onAdd(entry)) return;
     setAdded(`${entry.name} added to ${entry.meal}${date === today() ? "" : ` on ${formatDate(date)}`}`);
     setSelectedFood(null);
     clearTimeout(toastTimer.current);

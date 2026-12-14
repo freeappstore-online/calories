@@ -7,6 +7,16 @@ const KEYS = {
   profile: "calories_profile",
 } as const;
 
+/** Returns false when storage rejected the write (full or blocked); what was stored before is unchanged */
+export function store(key: string, value: unknown): boolean {
+  try {
+    localStorage.setItem(key, JSON.stringify(value));
+    return true;
+  } catch {
+    return false;
+  }
+}
+
 // ── Daily Logs ──
 
 export function getAllLogs(): Record<string, DailyLog> {
@@ -27,10 +37,10 @@ export function getLog(date: string): DailyLog {
   return log && Array.isArray(log.entries) ? log : { date, entries: [] };
 }
 
-export function saveLog(log: DailyLog): void {
+export function saveLog(log: DailyLog): boolean {
   const logs = getAllLogs();
   logs[log.date] = log;
-  localStorage.setItem(KEYS.logs, JSON.stringify(logs));
+  return store(KEYS.logs, logs);
 }
 
 // ── Target overrides ──
@@ -59,8 +69,8 @@ export function getTargetOverrides(): TargetOverrides {
   }
 }
 
-export function saveTargetOverrides(overrides: TargetOverrides): void {
-  localStorage.setItem(KEYS.goals, JSON.stringify({ ...overrides, v: 2 }));
+export function saveTargetOverrides(overrides: TargetOverrides): boolean {
+  return store(KEYS.goals, { ...overrides, v: 2 });
 }
 
 // ── Saved Meals ──
@@ -76,8 +86,8 @@ export function getSavedMeals(): SavedMeal[] {
   }
 }
 
-export function saveSavedMeals(meals: SavedMeal[]): void {
-  localStorage.setItem(KEYS.savedMeals, JSON.stringify(meals));
+export function saveSavedMeals(meals: SavedMeal[]): boolean {
+  return store(KEYS.savedMeals, meals);
 }
 
 // ── Profile ──
@@ -94,6 +104,6 @@ export function getProfile(): UserProfile | null {
   }
 }
 
-export function saveProfile(profile: UserProfile): void {
-  localStorage.setItem(KEYS.profile, JSON.stringify(profile));
+export function saveProfile(profile: UserProfile): boolean {
+  return store(KEYS.profile, profile);
 }

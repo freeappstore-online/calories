@@ -1,9 +1,10 @@
-import { useMemo } from "react";
+import { useMemo, useState } from "react";
 import type { BridgeStatus } from "@freeappstore/sdk/bridge";
 import type { useAiAccess } from "../lib/useAiAccess";
 import { activationLimitReset } from "../lib/remoteQuota";
 
 const DESKTOP_URL = "https://freeappstore.online/download";
+const MCP_URL = "https://mcp.freeappstore.online/mcp";
 const GUIDE_URL = "https://freeappstore.online/connect-ai#permissions";
 
 const STATUS: Record<BridgeStatus, { label: string; dot: string }> = {
@@ -31,6 +32,9 @@ type AiAccessSettingsProps = ReturnType<typeof useAiAccess>;
 
 /** Hosted availability requires its own explicit, account-bound consent. */
 function RemoteAccess({ allowed, signedIn, remote, remoteError, automatic, preferenceError, setAutomatic, connectRemote, stopRemote }: AiAccessSettingsProps) {
+  const [copied, setCopied] = useState(false);
+  // Where the clipboard is blocked the address can still be selected by hand
+  const copy = () => void navigator.clipboard.writeText(MCP_URL).then(() => setCopied(true), () => undefined);
   const live = remote === "connecting" || remote === "open";
   const needsSignIn = !signedIn || remoteError === "signed_out";
   // Retain the reset corresponding to the reported denial, even if this page stays open overnight.
@@ -51,13 +55,17 @@ function RemoteAccess({ allowed, signedIn, remote, remoteError, automatic, prefe
         Remote AI (phone or any browser)
       </h3>
       <p className="text-xs" style={{ color: "var(--muted)" }}>
-        Let an assistant connected to FreeAppStore (Claude, ChatGPT and others, at mcp.freeappstore.online) read your food log and targets and add entries and
-        foods while this page is running. What it reads goes to that assistant's provider. Scan lab photos are not shared. Turn on automatic access below
+        Let an assistant connected to FreeAppStore (Claude, ChatGPT and others, at mcp.freeappstore.online) read your food log and targets, add foods, and add, change
+        or delete entries while this page is running. What it reads goes to that assistant's provider. Scan lab photos are not shared. Turn on automatic access below
         to make this app available whenever you open it, or connect just for now.
       </p>
       <ol className="text-xs list-decimal pl-5 space-y-1" style={{ color: "var(--muted)" }}>
         <li>
-          Once: add FreeAppStore to your assistant with the address <code>https://mcp.freeappstore.online/mcp</code>. Use the same FreeAppStore account as
+          Once: add FreeAppStore to your assistant with the address <code className="[overflow-wrap:anywhere]">{MCP_URL}</code>{" "}
+          <button type="button" onClick={copy} className="font-medium underline cursor-pointer text-[var(--accent)]">
+            {copied ? "Copied" : "Copy"}
+          </button>
+          . Use the same FreeAppStore account as
           Calories and allow reading and changing live app data when asked.
         </li>
         <li>Turn on Allow AI access above, then enable automatic access below or tap Connect just for now. Wait for App session available.</li>
@@ -93,7 +101,8 @@ function RemoteAccess({ allowed, signedIn, remote, remoteError, automatic, prefe
       <details className="text-xs" style={{ color: "var(--muted)" }}>
         <summary className="cursor-pointer">Assistant says access is denied?</summary>
         <p className="mt-1">
-          Your assistant needs permission to read live app data (<code>app_read</code>) and to log meals (<code>app_write</code>). An app catalog or a
+          Your assistant needs permission to read live app data (<code>app_read</code>) and to log and correct meals
+          (<code>app_write</code>). Deleting an entry also needs <code>app_destructive</code>. An app catalog or a
           read-only connection may only have access to published app information. Check the connector supports and requests live app access, then reconnect
           the account in your assistant and approve those permissions. If they are missing from the approval page, the connector configuration needs updating
           first. Refreshing tools or reconnecting the same configuration will not add them.
@@ -170,7 +179,7 @@ export default function AiAccessSettings(props: AiAccessSettingsProps) {
         </h2>
         <p className="text-xs mt-1" style={{ color: "var(--muted)" }}>
           Let an AI on this computer, such as Claude, read and edit your food log and scan lab through the FreeAppStore desktop app. It can see your
-          log, targets and scan lab photos, and can add entries and foods. Your food log is stored in this browser. It is off until you turn it on.
+          log, targets and scan lab photos, and can add foods and add, change or delete entries. Your food log is stored in this browser. It is off until you turn it on.
         </p>
         <p className="text-xs mt-1" style={{ color: "var(--muted)" }}>
           On a phone, or without the desktop app, use Remote AI below.

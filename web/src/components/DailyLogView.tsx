@@ -25,11 +25,12 @@ interface DailyLogViewProps {
   log: DailyLog;
   savedMeals: SavedMeal[];
   onDateChange: (date: string) => void;
-  onLogChange: (log: DailyLog) => void;
-  onSaveMeal: (name: string, entries: FoodEntry[]) => void;
-  onLoadSavedMeal: (meal: SavedMeal, mealType: MealType) => void;
-  /** Returns how many entries were copied */
-  onCopyYesterday: () => number;
+  /** These return false when the change could not be saved: the dialog then stays open */
+  onLogChange: (log: DailyLog) => boolean;
+  onSaveMeal: (name: string, entries: FoodEntry[]) => boolean;
+  onLoadSavedMeal: (meal: SavedMeal, mealType: MealType) => boolean;
+  /** Returns how many entries were copied, or null when they could not be saved */
+  onCopyYesterday: () => number | null;
 }
 
 export default function DailyLogView({
@@ -82,11 +83,7 @@ export default function DailyLogView({
 
   const handleAddEntry = useCallback(
     (entry: FoodEntry) => {
-      onLogChange({
-        ...log,
-        entries: [...log.entries, entry],
-      });
-      setShowAddFood(false);
+      if (onLogChange({ ...log, entries: [...log.entries, entry] })) setShowAddFood(false);
     },
     [log, onLogChange],
   );
@@ -102,11 +99,8 @@ export default function DailyLogView({
   );
 
   const handleUpdateEntry = (updated: FoodEntry) => {
-    onLogChange({
-      ...log,
-      entries: log.entries.map((e) => (e.id === updated.id ? updated : e)),
-    });
-    setEditingId(null);
+    const entries = log.entries.map((e) => (e.id === updated.id ? updated : e));
+    if (onLogChange({ ...log, entries })) setEditingId(null);
   };
 
   const steps = getSettings();
@@ -132,7 +126,7 @@ export default function DailyLogView({
 
   const handleSaveMealConfirm = () => {
     if (!saveMealName.trim() || mealEntries.length === 0) return;
-    onSaveMeal(saveMealName.trim(), mealEntries);
+    if (!onSaveMeal(saveMealName.trim(), mealEntries)) return;
     setSaveMealName("");
     setShowSaveMeal(false);
   };
@@ -145,6 +139,7 @@ export default function DailyLogView({
     }
     setConfirmCopyDate(null);
     const n = onCopyYesterday();
+    if (n === null) return;
     setCopyMsg(n === 0 ? "Nothing logged yesterday" : `Copied ${n} ${n === 1 ? "entry" : "entries"}`);
     setTimeout(() => setCopyMsg(null), 2500);
   };
@@ -419,8 +414,7 @@ export default function DailyLogView({
                 <button
                   key={sm.id}
                   onClick={() => {
-                    onLoadSavedMeal(sm, activeMeal);
-                    setShowLoadMeal(false);
+                    if (onLoadSavedMeal(sm, activeMeal)) setShowLoadMeal(false);
                   }}
                   className="w-full text-left px-3 py-2.5 rounded-lg cursor-pointer"
                   style={{ background: "transparent", border: "none", color: "var(--ink)" }}

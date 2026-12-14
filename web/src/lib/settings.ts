@@ -1,3 +1,5 @@
+import { store } from "./storage";
+
 /** App preferences (portion step sizes, daily bar scale) */
 export interface Settings {
   /** Grams added/removed by a food row's −/+ */
@@ -24,6 +26,6 @@ export function getSettings(): Settings {
   }
 }
 
-export function saveSettings(settings: Settings): void {
-  localStorage.setItem(KEY, JSON.stringify(settings));
+export function saveSettings(settings: Settings): boolean {
+  return store(KEY, settings);
 }

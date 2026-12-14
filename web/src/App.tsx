@@ -128,30 +128,36 @@ export default function App() {
     setLog(getLog(date));
   }, [date]);
 
+  // The screen only shows what was stored: a change that could not be saved would be gone after a reload
+  const [saveFailed, setSaveFailed] = useState(false);
+  const saved = useCallback((ok: boolean) => {
+    setSaveFailed(!ok);
+    return ok;
+  }, []);
+
   const handleLogChange = useCallback(
-    (newLog: DailyLog) => {
+    (newLog: DailyLog): boolean => {
+      if (!saved(saveLog(newLog))) return false;
       setLog(newLog);
-      saveLog(newLog);
+      return true;
     },
-    [],
+    [saved],
   );
 
   const handleAddEntry = useCallback(
     (entry: FoodEntry) => {
-      handleLogChange({ ...log, entries: [...log.entries, entry] });
+      return handleLogChange({ ...log, entries: [...log.entries, entry] });
     },
     [log, handleLogChange],
   );
 
   const handleOverridesChange = useCallback((next: TargetOverrides) => {
-    setOverrides(next);
-    saveTargetOverrides(next);
-  }, []);
+    if (saved(saveTargetOverrides(next))) setOverrides(next);
+  }, [saved]);
 
   const handleProfileSave = useCallback((newProfile: UserProfile) => {
-    setProfile(newProfile);
-    saveProfile(newProfile);
-  }, []);
+    if (saved(saveProfile(newProfile))) setProfile(newProfile);
+  }, [saved]);
 
   const handleSaveMeal = useCallback(
     (name: string, entries: FoodEntry[]) => {
@@ -161,10 +167,11 @@ export default function App() {
         entries: entries.map(({ id: _id, ...rest }) => rest),
       };
       const updated = [...savedMeals, meal];
+      if (!saved(saveSavedMeals(updated))) return false;
       setSavedMeals(updated);
-      saveSavedMeals(updated);
+      return true;
     },
-    [savedMeals],
+    [savedMeals, saved],
   );
 
   const handleLoadSavedMeal = useCallback(
@@ -174,17 +181,12 @@ export default function App() {
         id: crypto.randomUUID(),
         meal: mealType,
       }));
-      const newLog: DailyLog = {
-        ...log,
-        entries: [...log.entries, ...newEntries],
-      };
-      setLog(newLog);
-      saveLog(newLog);
+      return handleLogChange({ ...log, entries: [...log.entries, ...newEntries] });
     },
-    [log],
+    [log, handleLogChange],
   );
 
-  const handleCopyYesterday = useCallback((): number => {
+  const handleCopyYesterday = useCallback((): number | null => {
     const yesterdayDate = shiftDate(date, -1);
     const yesterdayLog = getLog(yesterdayDate);
     if (yesterdayLog.entries.length === 0) return 0;
@@ -192,14 +194,8 @@ export default function App() {
       ...e,
       id: crypto.randomUUID(),
     }));
-    const newLog: DailyLog = {
-      date,
-      entries: [...log.entries, ...copiedEntries],
-    };
-    setLog(newLog);
-    saveLog(newLog);
-    return copiedEntries.length;
-  }, [date, log]);
+    return handleLogChange({ date, entries: [...log.entries, ...copiedEntries] }) ? copiedEntries.length : null;
+  }, [date, log, handleLogChange]);
 
   const goals = useMemo(() => computeTargets(profile, overrides), [profile, overrides]);
 
@@ -242,6 +238,20 @@ export default function App() {
           )}
         </div>
       </main>
+
+      {/* Above any open dialog (z-50), which keeps what was typed */}
+      {saveFailed && (
+        <div
+          role="alert"
+          className="fixed left-4 right-4 z-[60] mx-auto max-w-md flex items-center gap-3 rounded-xl px-4 py-3 text-sm bg-[var(--ink)] text-[var(--paper)]"
+          style={{ top: "calc(1rem + env(safe-area-inset-top))" }}
+        >
+          <span className="flex-1">Not saved: this browser's storage is full or blocked. Nothing was changed.</span>
+          <button onClick={() => setSaveFailed(false)} className="font-semibold cursor-pointer">
+            OK
+          </button>
+        </div>
+      )}
 
       {/* Bottom navigation */}
       <nav
