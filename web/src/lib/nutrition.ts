@@ -1,20 +1,21 @@
-import { MICRO_DEFS } from "../data/types";
-import type { FoodItem, FoodEntry, MicroKey, UserProfile, ActivityLevel } from "../data/types";
+import { MACRO_KEYS, MICRO_DEFS } from "../data/types";
+import type { FoodItem, FoodEntry, MacroKey, MicroKey, UserProfile, ActivityLevel } from "../data/types";
 import { findFood } from "./customFoods";
 
-/** Scale a food's nutrition by portion (grams). Full precision: round only when displaying. */
+/** Scale a food's nutrition by portion (grams); null stays null (unknown). Full precision: round only when displaying. */
 export function scaleNutrition(
   food: FoodItem,
   portionGrams: number,
-): { calories: number; protein: number; carbs: number; fat: number; fiber: number; sugar: number } {
+): { calories: number } & Record<MacroKey, number | null> {
   const factor = portionGrams / 100;
+  const scale = (v: number | null) => (v === null ? null : v * factor);
   return {
     calories: food.calories * factor,
-    protein: food.protein * factor,
-    carbs: food.carbs * factor,
-    fat: food.fat * factor,
-    fiber: food.fiber * factor,
-    sugar: food.sugar * factor,
+    protein: scale(food.protein),
+    carbs: scale(food.carbs),
+    fat: scale(food.fat),
+    fiber: scale(food.fiber),
+    sugar: scale(food.sugar),
   };
 }
 
@@ -67,7 +68,17 @@ export function sumMicros(entries: FoodEntry[]): Record<MicroKey, MicroTotal> {
   return out;
 }
 
-/** Sum totals from entries */
+/** Whole grams for display; a dash when unknown */
+export function formatMacro(v: number | null): string {
+  return v === null ? "–" : `${Math.round(v)}g`;
+}
+
+/** How many entries have no value for each macro, so their totals are only a minimum */
+export function countUnknownMacros(entries: FoodEntry[]): Record<MacroKey, number> {
+  return Object.fromEntries(MACRO_KEYS.map((k) => [k, entries.filter((e) => e[k] === null).length])) as Record<MacroKey, number>;
+}
+
+/** Sum totals from entries; unknown values are left out (see countUnknownMacros) */
 export function sumEntries(entries: FoodEntry[]): {
   calories: number;
   protein: number;
@@ -84,11 +95,11 @@ export function sumEntries(entries: FoodEntry[]): {
   let sugar = 0;
   for (const e of entries) {
     calories += e.calories;
-    protein += e.protein;
-    carbs += e.carbs;
-    fat += e.fat;
-    fiber += e.fiber;
-    sugar += e.sugar;
+    protein += e.protein ?? 0;
+    carbs += e.carbs ?? 0;
+    fat += e.fat ?? 0;
+    fiber += e.fiber ?? 0;
+    sugar += e.sugar ?? 0;
   }
   return {
     calories: Math.round(calories),

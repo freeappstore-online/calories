@@ -1,7 +1,8 @@
 import { useState } from "react";
-import type { FoodEntry, MealType } from "../data/types";
+import { MACRO_KEYS, type FoodEntry, type MacroKey, type MealType } from "../data/types";
 import { findFood, formatGrams, imageFor, isValidGrams, MAX_GRAMS, MIN_GRAMS, servingsFor } from "../lib/customFoods";
 import { rescaleEntry } from "../lib/entryEdit";
+import { formatMacro } from "../lib/nutrition";
 import Modal from "./Modal";
 import { FAT_COLOR } from "../lib/colors";
 import FoodIcon from "./FoodIcon";
@@ -33,21 +34,18 @@ export default function EditEntryModal({ entry, onSave, onClose }: EditEntryModa
   const [name, setName] = useState(entry.name);
   const [quick, setQuick] = useState({
     calories: String(entry.calories),
-    protein: String(entry.protein),
-    carbs: String(entry.carbs),
-    fat: String(entry.fat),
+    ...(Object.fromEntries(MACRO_KEYS.map((k) => [k, String(entry[k] ?? "")])) as Record<MacroKey, string>),
   });
 
   const grams = Number(gramsText);
   const gramsValid = gramsText.trim() !== "" && Number.isFinite(grams) && isValidGrams(grams);
   const quickNums = {
     calories: Number(quick.calories),
-    protein: Number(quick.protein || 0),
-    carbs: Number(quick.carbs || 0),
-    fat: Number(quick.fat || 0),
+    // A blank field is an unknown amount, not zero
+    ...(Object.fromEntries(MACRO_KEYS.map((k) => [k, quick[k].trim() === "" ? null : Number(quick[k])])) as Record<MacroKey, number | null>),
   };
   const quickValid =
-    quick.calories.trim() !== "" && Object.values(quickNums).every((n) => Number.isFinite(n) && n >= 0);
+    quick.calories.trim() !== "" && Object.values(quickNums).every((n) => n === null || (Number.isFinite(n) && n >= 0));
   const valid = isFood ? gramsValid : quickValid;
 
   const preview = isFood && gramsValid ? rescaleEntry(entry, grams) : entry;
@@ -61,10 +59,8 @@ export default function EditEntryModal({ entry, onSave, onClose }: EditEntryModa
         ...entry,
         meal,
         name: name.trim() || "Quick add",
+        ...quickNums,
         calories: Math.round(quickNums.calories),
-        protein: quickNums.protein,
-        carbs: quickNums.carbs,
-        fat: quickNums.fat,
       });
     }
   };
@@ -124,9 +120,9 @@ export default function EditEntryModal({ entry, onSave, onClose }: EditEntryModa
             <div className="rounded-xl p-3 grid grid-cols-4 gap-2 text-center" style={{ background: "var(--panel)" }}>
               {[
                 ["cal", gramsValid ? String(Math.round(preview.calories)) : "–", "var(--accent)"],
-                ["protein", gramsValid ? `${Math.round(preview.protein)}g` : "–", "#3b82f6"],
-                ["carbs", gramsValid ? `${Math.round(preview.carbs)}g` : "–", "#f59e0b"],
-                ["fat", gramsValid ? `${Math.round(preview.fat)}g` : "–", FAT_COLOR],
+                ["protein", gramsValid ? formatMacro(preview.protein) : "–", "#3b82f6"],
+                ["carbs", gramsValid ? formatMacro(preview.carbs) : "–", "#f59e0b"],
+                ["fat", gramsValid ? formatMacro(preview.fat) : "–", FAT_COLOR],
               ].map(([label, val, color]) => (
                 <div key={label}>
                   <div className="text-sm font-bold" style={{ color }}>{val}</div>
@@ -154,6 +150,8 @@ export default function EditEntryModal({ entry, onSave, onClose }: EditEntryModa
                   ["protein", "Protein (g)"],
                   ["carbs", "Carbs (g)"],
                   ["fat", "Fat (g)"],
+                  ["fiber", "Fiber (g)"],
+                  ["sugar", "Sugar (g)"],
                 ] as const
               ).map(([key, label]) => (
                 <label key={key} className="text-xs font-medium block" style={{ color: "var(--muted)" }}>
@@ -161,6 +159,7 @@ export default function EditEntryModal({ entry, onSave, onClose }: EditEntryModa
                   <input
                     type="number"
                     min={0}
+                    placeholder={key === "calories" ? undefined : "Unknown"}
                     value={quick[key]}
                     onChange={(e) => setQuick({ ...quick, [key]: e.target.value })}
                     className="w-full mt-1 px-3 py-2 rounded-lg text-sm outline-none"

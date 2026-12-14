@@ -45,6 +45,11 @@ describe("entryEdit", () => {
     expect(back.calories).toBeCloseTo(9, 10);
   });
 
+  it("scaling keeps unknown values unknown", () => {
+    const orphan = foodEntry(null, 20, { foodId: "gone", calories: 9, protein: 2, sugar: null });
+    expect(rescaleEntry(orphan, 40)).toMatchObject({ calories: 18, protein: 4, sugar: null });
+  });
+
   it("meal scaling leaves quick adds untouched", () => {
     const quick = foodEntry(null, 0, { calories: 500, protein: 10 });
     expect(scaleEntry(quick, 1.5)).toBe(quick);

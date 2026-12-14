@@ -4,15 +4,15 @@
 import { RUNTIME_LIMITS, type RuntimeSchema, type RuntimeTool } from "@freeappstore/sdk";
 import type { AppTool } from "@freeappstore/sdk/bridge";
 import { foods, servingSizes } from "../data";
-import { MICRO_DEFS, type CustomFood, type FoodEntry, type FoodItem, type MealType } from "../data/types";
+import { MACRO_KEYS, MICRO_DEFS, type CustomFood, type FoodEntry, type FoodItem, type MacroKey, type MealType, type MicroKey } from "../data/types";
 import { normalizeBarcode } from "./barcode/gtin";
 import { lookupBarcode, OFF_ATTRIBUTION } from "./barcode/off";
 import { buildCustomFood, customFoodByBarcode, findFood, getCustomFoods, isValidGrams, MAX_CUSTOM_VALUE, MAX_GRAMS, MIN_GRAMS, saveCustomFood, servingsFor } from "./customFoods";
 import { shiftDate, today, toDateString } from "./dates";
 import { defaultMealForTime } from "./entryEdit";
-import { matchesQuery, normalizeSearch } from "./foodSearch";
+import { matchesQuery, normalizeSearch, sameWord, searchWords } from "./foodSearch";
 import { parseLabel } from "./labelParser";
-import { scaleMicros, scaleNutrition, sumEntries, sumMicros } from "./nutrition";
+import { countUnknownMacros, scaleMicros, scaleNutrition, sumEntries, sumMicros } from "./nutrition";
 import type { EngineId, OcrLine } from "./ocr/types";
 import { describeScan, type CorrectKey } from "./scanLab/accuracy";
 import { getJobState } from "./scanLab/jobState";
@@ -37,6 +37,8 @@ export interface AiDeps {
 const MEALS: MealType[] = ["breakfast", "lunch", "dinner", "snacks"];
 const MAX_RANGE_DAYS = 366;
 const r1 = (n: number) => Math.round(n * 10) / 10;
+/** null = unknown, passed on as null so the AI does not take it for zero */
+const r1OrNull = (n: number | null) => (n === null ? null : r1(n));
 
 function dateArg(value: unknown, name: string): string {
   const d = value === undefined || value === null || value === "" ? today() : value;
@@ -62,6 +64,31 @@ function numberArg(value: unknown, name: string, { min = 0, max = MAX_CUSTOM_VAL
   }
   return value;
 }
+
+/** The optional macros of a food; what was not given is unknown (null), not zero */
+function macrosArg(a: Record<string, unknown>): Record<MacroKey, number | null> {
+  return Object.fromEntries(MACRO_KEYS.map((k) => [k, numberArg(a[k], k) ?? null])) as Record<MacroKey, number | null>;
+}
+
+function microsArg(value: unknown): Partial<Record<MicroKey, number>> {
+  if (value === undefined || value === null) return {};
+  if (typeof value !== "object" || Array.isArray(value)) throw new Error("micros must be an object like {\"sodium\": 190}.");
+  const out: Partial<Record<MicroKey, number>> = {};
+  for (const [k, v] of Object.entries(value)) {
+    const def = MICRO_DEFS.find((m) => m.key === k);
+    if (!def) throw new Error(`"${k}" is not a micronutrient. Use: ${MICRO_DEFS.map((m) => m.key).join(", ")}.`);
+    const n = numberArg(v, k);
+    if (n !== undefined) out[def.key] = n;
+  }
+  return out;
+}
+
+const microsSchema = (description: string) => ({
+  type: "object",
+  description,
+  properties: Object.fromEntries(MICRO_DEFS.map((m) => [m.key, { type: "number", description: m.unit }])),
+  additionalProperties: false,
+});
 
 // ── Scan lab ──
 
@@ -241,18 +268,24 @@ const entryOut = (e: FoodEntry) => ({
   foodId: e.foodId,
   grams: e.portionGrams,
   calories: Math.round(e.calories),
-  protein: r1(e.protein),
-  carbs: r1(e.carbs),
-  fat: r1(e.fat),
-  fiber: r1(e.fiber),
-  sugar: r1(e.sugar),
+  protein: r1OrNull(e.protein),
+  carbs: r1OrNull(e.carbs),
+  fat: r1OrNull(e.fat),
+  fiber: r1OrNull(e.fiber),
+  sugar: r1OrNull(e.sugar),
 });
 
-const MACRO_KEYS = ["calories", "protein", "carbs", "fat", "fiber", "sugar"] as const;
+const TOTAL_KEYS = ["calories", ...MACRO_KEYS] as const;
+
+/** Totals are a minimum for the nutrients listed here: that many entries have no value for them */
+function unknownOut(entries: FoodEntry[]) {
+  const unknown = Object.entries(countUnknownMacros(entries)).filter(([, n]) => n > 0);
+  return unknown.length > 0 ? { entriesWithoutValue: Object.fromEntries(unknown) } : {};
+}
 
 function targetsOut() {
   const t = computeTargets(getProfile(), getTargetOverrides());
-  return Object.fromEntries(MACRO_KEYS.map((k) => [k, Math.round(t[k])]));
+  return Object.fromEntries(TOTAL_KEYS.map((k) => [k, Math.round(t[k])]));
 }
 
 function dayOut(date: string) {
@@ -265,8 +298,9 @@ function dayOut(date: string) {
     date,
     entries: entries.map(entryOut),
     totals,
+    ...unknownOut(entries),
     targets: targetsOut(),
-    percentOfTarget: Object.fromEntries(MACRO_KEYS.map((k) => [k, Math.round((100 * totals[k]) / targets[k])])),
+    percentOfTarget: Object.fromEntries(TOTAL_KEYS.map((k) => [k, Math.round((100 * totals[k]) / targets[k])])),
     byMeal,
     micronutrients: Object.fromEntries(
       MICRO_DEFS.filter((m) => micros[m.key].coveredEntries > 0).map((m) => [m.key, { total: r1(micros[m.key].total), unit: m.unit, target: targets[m.key], entriesWithoutValue: micros[m.key].unknownEntries }]),
@@ -278,7 +312,7 @@ const foodOut = (f: FoodItem) => ({
   id: f.id,
   name: f.name,
   category: f.category,
-  per100g: Object.fromEntries([...MACRO_KEYS, ...MICRO_DEFS.map((m) => m.key)].map((k) => [k, f[k as keyof FoodItem]]).filter(([, v]) => v !== null)),
+  per100g: Object.fromEntries([...TOTAL_KEYS, ...MICRO_DEFS.map((m) => m.key)].map((k) => [k, f[k as keyof FoodItem]]).filter(([, v]) => v !== null)),
   servings: servingsFor(f) ?? [],
 });
 
@@ -293,7 +327,7 @@ function foodTools(deps: AiDeps): AppTool[] {
       inputSchema: { type: "object", properties: { date } },
       handler: ({ date }) => {
         const d = dayOut(dateArg(date, "date"));
-        return { ...d, remaining: Object.fromEntries(MACRO_KEYS.map((k) => [k, r1(Number(d.targets[k]) - d.totals[k])])) };
+        return { ...d, remaining: Object.fromEntries(TOTAL_KEYS.map((k) => [k, r1(Number(d.targets[k]) - d.totals[k])])) };
       },
     },
     {
@@ -313,18 +347,19 @@ function foodTools(deps: AiDeps): AppTool[] {
           days.push(d);
           if (days.length > MAX_RANGE_DAYS) throw new Error(`That range is longer than ${MAX_RANGE_DAYS} days. Ask for a shorter one, or call it more than once.`);
         }
+        const all = days.flatMap((d) => getLog(d).entries);
         const rows = days.map((d) => {
           const entries = getLog(d).entries;
           return { date: d, logged: entries.length > 0, entries: entries.length, ...sumEntries(entries) };
         });
         const logged = rows.filter((r) => r.logged);
-        const avg = (k: (typeof MACRO_KEYS)[number]) => (logged.length ? r1(logged.reduce((s, r) => s + r[k], 0) / logged.length) : null);
-        return { from: a, to: b, days: rows, daysLogged: logged.length, averagePerLoggedDay: Object.fromEntries(MACRO_KEYS.map((k) => [k, avg(k)])), targets: targetsOut() };
+        const avg = (k: (typeof TOTAL_KEYS)[number]) => (logged.length ? r1(logged.reduce((s, r) => s + r[k], 0) / logged.length) : null);
+        return { from: a, to: b, days: rows, daysLogged: logged.length, averagePerLoggedDay: Object.fromEntries(TOTAL_KEYS.map((k) => [k, avg(k)])), ...unknownOut(all), targets: targetsOut() };
       },
     },
     {
       name: "search_foods",
-      description: "Search the food library and the user's custom foods by name. Returns ids to use with add_entry, nutrition per 100 g and common servings. Best matches first.",
+      description: "Search the food library and the user's custom foods by name. Returns ids to use with add_entry, nutrition per 100 g and common servings. Best matches first; partial: true means no food matched every word and these are the closest.",
       inputSchema: {
         type: "object",
         properties: { query: { type: "string", description: 'Words from the food name, e.g. "greek yogurt".' }, limit: { type: "number", description: "Most results, 1 to 50. Default 10." } },
@@ -334,22 +369,33 @@ function foodTools(deps: AiDeps): AppTool[] {
         if (typeof query !== "string" || !query.trim()) throw new Error('Pass the food to look for in `query`, e.g. "banana".');
         const max = Math.round(numberArg(limit, "limit", { min: 1, max: 50 }) ?? 10);
         const q = normalizeSearch(query);
-        const words = q.split(/\s+/);
+        const words = searchWords(query);
         const all: FoodItem[] = [...getCustomFoods(), ...foods];
-        const hits = all
-          .filter((f) => words.every((w) => matchesQuery(w, f.name)))
+        let found = all.filter((f) => matchesQuery(query, f.name));
+        const partial = found.length === 0;
+        if (partial) {
+          // "medium banana": keep the foods that match the most words. Short words ("of", "a") match nearly anything.
+          const telling = words.filter((w) => w.length >= 3);
+          const counted = all.map((f) => ({ f, n: telling.filter((w) => matchesQuery(w, f.name)).length }));
+          const most = Math.max(...counted.map((c) => c.n));
+          found = most > 0 ? counted.filter((c) => c.n === most).map((c) => c.f) : [];
+        }
+        const hits = found
           .map((f) => {
             const n = normalizeSearch(f.name);
-            return { f, rank: n === q ? 0 : n.startsWith(q) ? 1 : n.split(/\s+/).some((w) => w.startsWith(words[0]!)) ? 2 : 3 };
+            const names = searchWords(f.name);
+            const exact = names.every((x) => words.some((w) => sameWord(x, w)));
+            return { f, rank: exact ? 0 : n.startsWith(q) ? 1 : names.some((x) => words.some((w) => x.startsWith(w) || sameWord(x, w))) ? 2 : 3 };
           })
           .sort((x, y) => x.rank - y.rank || x.f.name.length - y.f.name.length);
-        return { query, total: hits.length, foods: hits.slice(0, max).map((h) => foodOut(h.f)) };
+        return { query, total: hits.length, ...(partial && hits.length > 0 ? { partial } : {}), foods: hits.slice(0, max).map((h) => foodOut(h.f)) };
       },
     },
     {
       name: "add_entry",
       description:
-        "Log food. Either a known food: food_id (from search_foods or list_custom_foods) and grams; or a quick add: name and calories (macros optional). " +
+        "Log food. Call search_foods first: a known food (food_id and grams) records full nutrition. Only when nothing matches, quick add with name, calories " +
+        "and every other nutrient you know, as totals for the portion eaten, not per 100 g. What you leave out is recorded as unknown. " +
         "Shows live in the app and can be edited or deleted there. Returns the entry and the day's new totals.",
       inputSchema: {
         type: "object",
@@ -358,12 +404,12 @@ function foodTools(deps: AiDeps): AppTool[] {
           grams: { type: "number", description: `Portion in grams, ${MIN_GRAMS} to ${MAX_GRAMS}. With food_id.` },
           name: { type: "string", description: "Quick add: what it is." },
           calories: { type: "number", description: "Quick add: calories." },
-          protein: { type: "number" },
-          carbs: { type: "number" },
-          fat: { type: "number" },
+          ...Object.fromEntries(MACRO_KEYS.map((k) => [k, { type: "number", description: "Quick add: g" }])),
+          micros: microsSchema("Quick add: micronutrients in the portion."),
           meal: { type: "string", enum: MEALS, description: "Default: the meal that fits the time of day." },
           date,
         },
+        additionalProperties: false,
       },
       handler: (a) => {
         const day = dateArg(a.date, "date");
@@ -385,19 +431,22 @@ function foodTools(deps: AiDeps): AppTool[] {
             meal,
             portionGrams: 0,
             calories: numberArg(a.calories, "calories", { required: true })!,
-            protein: numberArg(a.protein, "protein") ?? 0,
-            carbs: numberArg(a.carbs, "carbs") ?? 0,
-            fat: numberArg(a.fat, "fat") ?? 0,
-            fiber: 0,
-            sugar: 0,
+            ...macrosArg(a),
+            micros: microsArg(a.micros),
           };
         } else {
           throw new Error("Pass either food_id and grams (a known food, see search_foods), or name and calories (a quick add).");
         }
         const log = getLog(day);
-        saveLog({ ...log, entries: [...log.entries, entry] });
+        const entries = [...log.entries, entry];
+        try {
+          saveLog({ ...log, entries });
+        } catch {
+          throw new Error("Could not save the entry: the browser's storage is full or unavailable. Nothing was logged.");
+        }
         deps.changed();
-        return { added: entryOut(entry), day: { date: day, totals: sumEntries([...log.entries, entry]), targets: targetsOut() } };
+        const micronutrients = Object.fromEntries(Object.entries(entry.micros ?? {}).flatMap(([k, v]) => (v === null ? [] : [[k, r1(v)]])));
+        return { added: { ...entryOut(entry), micronutrients }, day: { date: day, totals: sumEntries(entries), ...unknownOut(entries), targets: targetsOut() } };
       },
     },
     {
@@ -423,12 +472,7 @@ function foodTools(deps: AiDeps): AppTool[] {
           fat: { type: "number", description: "g per serving" },
           fiber: { type: "number", description: "g per serving" },
           sugar: { type: "number", description: "g per serving" },
-          micros: {
-            type: "object",
-            description: "Per serving, keyed by nutrient, e.g. {\"sodium\": 190}.",
-            properties: Object.fromEntries(MICRO_DEFS.map((m) => [m.key, { type: "number", description: m.unit }])),
-            additionalProperties: false,
-          },
+          micros: microsSchema("Per serving, keyed by nutrient, e.g. {\"sodium\": 190}."),
           barcode: { type: "string", description: "The product's barcode (EAN/UPC), so the app finds this food again when it is scanned. Optional." },
         },
         required: ["name", "serving_grams", "calories"],
@@ -437,15 +481,7 @@ function foodTools(deps: AiDeps): AppTool[] {
         const name = typeof a.name === "string" ? a.name.trim() : "";
         if (name.length < 1 || name.length > 60) throw new Error("name is required, 1 to 60 characters.");
         const servingGrams = numberArg(a.serving_grams, "serving_grams", { min: MIN_GRAMS, max: MAX_GRAMS, required: true })!;
-        const perServing: Record<string, number | null | undefined> = { calories: numberArg(a.calories, "calories", { required: true })! };
-        for (const k of ["protein", "carbs", "fat", "fiber", "sugar"] as const) perServing[k] = numberArg(a[k], k);
-        if (a.micros !== undefined) {
-          if (typeof a.micros !== "object" || a.micros === null || Array.isArray(a.micros)) throw new Error("micros must be an object like {\"sodium\": 190}.");
-          for (const [k, v] of Object.entries(a.micros)) {
-            if (!MICRO_DEFS.some((m) => m.key === k)) throw new Error(`"${k}" is not a micronutrient. Use: ${MICRO_DEFS.map((m) => m.key).join(", ")}.`);
-            perServing[k] = numberArg(v, k);
-          }
-        }
+        const perServing = { calories: numberArg(a.calories, "calories", { required: true })!, ...macrosArg(a), ...microsArg(a.micros) };
         const barcode = a.barcode === undefined || a.barcode === null || a.barcode === "" ? undefined : (normalizeBarcode(String(a.barcode)) ?? undefined);
         if (a.barcode && !barcode) throw new Error(`"${String(a.barcode)}" is not a valid barcode number (EAN-13, UPC-A, EAN-8 or UPC-E, with its check digit).`);
         const food = buildCustomFood({ name, servingLabel: (typeof a.serving_label === "string" && a.serving_label.trim()) || "1 serving", servingGrams, perServing, barcode });
@@ -523,7 +559,7 @@ export function buildRemoteTools(deps: AiDeps): RuntimeTool[] {
         try {
           const result = await t.handler(args);
           if (new TextEncoder().encode(JSON.stringify(result ?? null)).length > REMOTE_RESULT_BYTES) {
-            return { error: "The result is larger than a remote connection carries (about 12 KB). Ask for less: a shorter date range or a smaller limit." };
+            return { error: "The result is larger than a remote connection carries (about 12 KB). Ask for less: a shorter date range, a smaller limit, or search_foods by name instead of list_custom_foods." };
           }
           return result;
         } catch (e) {

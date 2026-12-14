@@ -3,7 +3,7 @@ import { defaultServingIndex, deleteCustomFood, formatGrams, isValidGrams, MAX_G
 import { dropFavorite } from "../lib/foodHistory";
 import { MICRO_DEFS } from "../data/types";
 import type { FoodItem, MealType, FoodEntry } from "../data/types";
-import { formatMicro, scaleMicros, scaleNutrition } from "../lib/nutrition";
+import { formatMacro, formatMicro, scaleMicros, scaleNutrition } from "../lib/nutrition";
 import { useTargets } from "../lib/targets";
 import FoodIcon from "./FoodIcon";
 import { FAT_COLOR } from "../lib/colors";
@@ -131,31 +131,31 @@ export default function FoodDetail({ food, meal, onMealChange, onAdd, onDeleted 
         </div>
         <div>
           <div className="text-sm font-semibold" style={{ color: "#3b82f6" }}>
-            {Math.round(preview.protein)}g
+            {formatMacro(preview.protein)}
           </div>
           <div className="text-[0.625rem]" style={{ color: "var(--muted)" }}>protein</div>
         </div>
         <div>
           <div className="text-sm font-semibold" style={{ color: "#f59e0b" }}>
-            {Math.round(preview.carbs)}g
+            {formatMacro(preview.carbs)}
           </div>
           <div className="text-[0.625rem]" style={{ color: "var(--muted)" }}>carbs</div>
         </div>
         <div>
           <div className="text-sm font-semibold" style={{ color: FAT_COLOR }}>
-            {Math.round(preview.fat)}g
+            {formatMacro(preview.fat)}
           </div>
           <div className="text-[0.625rem]" style={{ color: "var(--muted)" }}>fat</div>
         </div>
         <div>
           <div className="text-sm font-semibold" style={{ color: "var(--ink)" }}>
-            {Math.round(preview.fiber)}g
+            {formatMacro(preview.fiber)}
           </div>
           <div className="text-[0.625rem]" style={{ color: "var(--muted)" }}>fiber</div>
         </div>
         <div>
           <div className="text-sm font-semibold" style={{ color: "var(--ink)" }}>
-            {Math.round(preview.sugar)}g
+            {formatMacro(preview.sugar)}
           </div>
           <div className="text-[0.625rem]" style={{ color: "var(--muted)" }}>sugar</div>
         </div>

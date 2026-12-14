@@ -13,14 +13,15 @@ export function defaultMealForTime(date: Date): MealType {
 
 /** Multiply every nutrient of an entry by factor (full precision; display code rounds) */
 function multiplyNutrients(entry: FoodEntry, factor: number): FoodEntry {
+  const scale = (v: number | null) => (v === null ? null : v * factor);
   const next: FoodEntry = {
     ...entry,
     calories: entry.calories * factor,
-    protein: entry.protein * factor,
-    carbs: entry.carbs * factor,
-    fat: entry.fat * factor,
-    fiber: entry.fiber * factor,
-    sugar: entry.sugar * factor,
+    protein: scale(entry.protein),
+    carbs: scale(entry.carbs),
+    fat: scale(entry.fat),
+    fiber: scale(entry.fiber),
+    sugar: scale(entry.sugar),
   };
   if (entry.micros) {
     next.micros = Object.fromEntries(

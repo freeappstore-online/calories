@@ -78,7 +78,8 @@ describe("parseBackup validation", () => {
     ["an entry with a bad meal", [entry({ meal: "brunch" })]],
     ["an entry with string calories", [entry({ calories: "52" })]],
     ["an entry with missing protein", [entry({ protein: undefined })]],
-    ["an entry with NaN-ish (null) carbs", [entry({ carbs: null })]],
+    ["an entry with NaN-ish (null) calories", [entry({ calories: null })]],
+    ["an entry without carbs", [entry({ carbs: undefined })]],
     ["an entry with bad micros", [entry({ micros: { iron: "x" } })]],
   ])("rejects %s", (_n, entries) => {
     expect(parseBackup(logsFile(entries as unknown[])).ok).toBe(false);
@@ -146,6 +147,13 @@ describe("applyBackup", () => {
 });
 
 describe("logsToCsv", () => {
+  it("unknown nutrients survive a restore and are blank in the CSV", () => {
+    const r = parseBackup(logsFile([entry({ name: "Snack", sugar: null })]));
+    expect(r.ok && applyBackup(r.backup, "replace").ok).toBe(true);
+    expect(JSON.parse(store.getItem("calories_logs")!)["2026-01-01"].entries[0].sugar).toBeNull();
+    expect(logsToCsv().trim().split("\r\n")[1]).toBe("2026-01-01,snacks,Snack,100,52,0,14,0,2,");
+  });
+
   it("neutralises formula-looking names", () => {
     store.setItem(
       "calories_logs",

@@ -30,11 +30,11 @@ export default function FoodSearch({ meal, onAdd, onClose }: FoodSearchProps) {
       meal,
       portionGrams: 0,
       calories: cal,
-      protein: 0,
-      carbs: 0,
-      fat: 0,
-      fiber: 0,
-      sugar: 0,
+      protein: null,
+      carbs: null,
+      fat: null,
+      fiber: null,
+      sugar: null,
     });
   };
 

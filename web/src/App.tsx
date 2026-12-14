@@ -89,8 +89,20 @@ export default function App() {
       setLog(getLog(dateRef.current));
       setDataVersion((v) => v + 1);
     };
+    // Another tab wrote (key is null when storage was cleared): saving this tab's old copy would undo it
+    const onStorage = (e: StorageEvent) => {
+      if (e.key !== null && !e.key.startsWith("calories_")) return;
+      setOverrides(getTargetOverrides());
+      setSavedMeals(getSavedMeals());
+      setProfile(getProfile());
+      window.dispatchEvent(new Event(DATA_CHANGED_EVENT));
+    };
     window.addEventListener(DATA_CHANGED_EVENT, reload);
-    return () => window.removeEventListener(DATA_CHANGED_EVENT, reload);
+    window.addEventListener("storage", onStorage);
+    return () => {
+      window.removeEventListener(DATA_CHANGED_EVENT, reload);
+      window.removeEventListener("storage", onStorage);
+    };
   }, []);
 
   // Roll the selected day over after midnight if it was following "today"
@@ -215,9 +227,9 @@ export default function App() {
               onCopyYesterday={handleCopyYesterday}
             />
           )}
-          {page === "foods" && <FoodsView key={dataVersion} date={date} onAdd={handleAddEntry} />}
+          {page === "foods" && <FoodsView date={date} onAdd={handleAddEntry} />}
           {page === "dashboard" && (
-            <DashboardView date={date} goals={goals} />
+            <DashboardView date={date} goals={goals} version={dataVersion} />
           )}
           {page === "profile" && (
             <ProfileView

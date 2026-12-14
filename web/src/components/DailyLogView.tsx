@@ -1,6 +1,6 @@
 import { useState, useMemo, useCallback } from "react";
 import type { DailyLog, MealType, FoodEntry, SavedMeal } from "../data/types";
-import { sumEntries } from "../lib/nutrition";
+import { countUnknownMacros, formatMacro, sumEntries } from "../lib/nutrition";
 import { formatDate, shiftDate, today } from "../lib/dates";
 import TargetBars from "./TargetBars";
 import MealSummary from "./MealSummary";
@@ -59,6 +59,8 @@ export default function DailyLogView({
   };
 
   const totals = useMemo(() => sumEntries(log.entries), [log.entries]);
+
+  const unknown = useMemo(() => countUnknownMacros(log.entries), [log.entries]);
 
   const mealEntries = useMemo(
     () => log.entries.filter((e) => e.meal === activeMeal),
@@ -188,7 +190,7 @@ export default function DailyLogView({
       </div>
 
       {/* Daily targets */}
-      <TargetBars totals={totals} onOpen={() => setBreakdown("day")} />
+      <TargetBars totals={totals} unknown={unknown} onOpen={() => setBreakdown("day")} />
 
 
       {/* Meal tabs */}
@@ -266,7 +268,7 @@ export default function DailyLogView({
                     </button>
                     <div className="text-[0.6875rem]" style={{ color: "var(--muted)" }}>
                       {entry.portionGrams > 0 ? `${Math.round(entry.portionGrams)}g` : "Quick add"}
-                      {" "}&middot; P:{Math.round(entry.protein)}g C:{Math.round(entry.carbs)}g F:{Math.round(entry.fat)}g
+                      {" "}&middot; P:{formatMacro(entry.protein)} C:{formatMacro(entry.carbs)} F:{formatMacro(entry.fat)}
                     </div>
                   </div>
                   <div className="flex items-center gap-1.5 shrink-0 ml-2">

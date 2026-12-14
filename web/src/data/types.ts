@@ -4,16 +4,12 @@ export interface FoodItem {
   category: FoodCategory;
   /** Calories per 100g */
   calories: number;
-  /** Protein grams per 100g */
-  protein: number;
-  /** Carbs grams per 100g */
-  carbs: number;
-  /** Fat grams per 100g */
-  fat: number;
-  /** Fiber grams per 100g */
-  fiber: number;
-  /** Sugar grams per 100g */
-  sugar: number;
+  /** Grams per 100g; null = unknown, only on custom foods whose label did not say */
+  protein: number | null;
+  carbs: number | null;
+  fat: number | null;
+  fiber: number | null;
+  sugar: number | null;
   /** Illustration name resolved by foodImagePath to a WebP or SVG asset. */
   image: string;
   /** USDA FoodData Central id the values come from; absent for custom foods */
@@ -31,6 +27,10 @@ export interface FoodItem {
   vitaminD: number | null; // µg
   vitaminB12: number | null; // µg
 }
+
+/** Nutrients in grams that a food or entry always has, though the value may be unknown (null) */
+export const MACRO_KEYS = ["protein", "carbs", "fat", "fiber", "sugar"] as const;
+export type MacroKey = (typeof MACRO_KEYS)[number];
 
 /** Micronutrients tracked per food and per entry */
 export type MicroKey =
@@ -95,11 +95,12 @@ export interface FoodEntry {
   portionGrams: number;
   /** Resolved calories for this entry */
   calories: number;
-  protein: number;
-  carbs: number;
-  fat: number;
-  fiber: number;
-  sugar: number;
+  /** Grams in this portion; null = unknown */
+  protein: number | null;
+  carbs: number | null;
+  fat: number | null;
+  fiber: number | null;
+  sugar: number | null;
   /** Micronutrients for this portion; null/absent = unknown. Absent on entries logged before they were tracked. */
   micros?: Partial<Record<MicroKey, number | null>>;
 }

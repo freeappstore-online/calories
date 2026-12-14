@@ -1,5 +1,5 @@
 import { foodById, servingSizes } from "../data";
-import { MICRO_DEFS } from "../data/types";
+import { MACRO_KEYS, MICRO_DEFS } from "../data/types";
 import type { CustomFood, FoodItem, ServingSize } from "../data/types";
 import { customFoodImage, GENERIC_FOOD_IMAGE, inferFoodImage } from "./foodIllustrations";
 
@@ -28,8 +28,6 @@ export function defaultServingIndex(servings: ServingSize[] | undefined): number
   return i >= 0 ? i : null;
 }
 
-const NUTRIENTS = ["calories", "protein", "carbs", "fat", "fiber", "sugar"] as const;
-
 /** True when the value has everything the app reads from a custom food (name, nutrition, serving) */
 export function isValidCustomFood(f: unknown): f is CustomFood {
   if (typeof f !== "object" || f === null) return false;
@@ -39,7 +37,9 @@ export function isValidCustomFood(f: unknown): f is CustomFood {
     typeof r.name === "string" &&
     r.name.length > 0 &&
     r.category === "custom" &&
-    NUTRIENTS.every((k) => typeof r[k] === "number" && Number.isFinite(r[k])) &&
+    typeof r.calories === "number" &&
+    Number.isFinite(r.calories) &&
+    MACRO_KEYS.every((k) => r[k] === null || (typeof r[k] === "number" && Number.isFinite(r[k]))) &&
     (r.servingGrams === undefined || (typeof r.servingGrams === "number" && Number.isFinite(r.servingGrams)))
   );
 }
@@ -113,11 +113,11 @@ export function buildCustomFood(input: { name: string; servingLabel: string; ser
     servingGrams: input.servingGrams,
     ...(input.barcode ? { barcode: input.barcode } : {}),
     calories: per100("calories", 1)!,
-    protein: per100("protein", 1) ?? 0,
-    carbs: per100("carbs", 1) ?? 0,
-    fat: per100("fat", 1) ?? 0,
-    fiber: per100("fiber", 1) ?? 0,
-    sugar: per100("sugar", 1) ?? 0,
+    protein: per100("protein", 1),
+    carbs: per100("carbs", 1),
+    fat: per100("fat", 1),
+    fiber: per100("fiber", 1),
+    sugar: per100("sugar", 1),
     ...(Object.fromEntries(MICRO_DEFS.map((m) => [m.key, per100(m.key, 3)])) as Record<(typeof MICRO_DEFS)[number]["key"], number | null>),
   };
 }

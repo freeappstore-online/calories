@@ -223,6 +223,55 @@ describe("food log tools", () => {
     expect(getLog(day).entries).toHaveLength(0);
   });
 
+  it("add_entry quick adds record every nutrient given", async () => {
+    const out = await call("add_entry", { name: "Street banana", calories: 105, protein: 1.3, carbs: 27, fat: 0, fiber: 3.1, sugar: 14.4, micros: { potassium: 422, vitaminC: 10.3 } });
+    expect(out.added).toMatchObject({ fiber: 3.1, sugar: 14.4, fat: 0, micronutrients: { potassium: 422, vitaminC: 10.3 } });
+    const d = await call("get_day");
+    expect(d.totals).toMatchObject({ fiber: 3.1, sugar: 14.4 });
+    expect(d.micronutrients.potassium).toMatchObject({ total: 422, entriesWithoutValue: 0 });
+    expect(d).not.toHaveProperty("entriesWithoutValue");
+  });
+
+  it("add_entry quick adds keep what was not given unknown, not zero", async () => {
+    const out = await call("add_entry", { name: "Mystery snack", calories: 200, fat: 0 });
+    expect(out.added).toMatchObject({ protein: null, carbs: null, fat: 0, fiber: null, sugar: null });
+    expect(out.day.entriesWithoutValue).toEqual({ protein: 1, carbs: 1, fiber: 1, sugar: 1 });
+    const { foods } = await call("search_foods", { query: "banana", limit: 1 });
+    await call("add_entry", { food_id: foods[0].id, grams: 100 });
+    const d = await call("get_day");
+    expect(d.totals.sugar).toBe(foods[0].per100g.sugar);
+    expect(d.entriesWithoutValue.sugar).toBe(1);
+    expect((await call("get_range_summary", { from: day })).entriesWithoutValue.sugar).toBe(1);
+  });
+
+  it("add_entry rejects bad micronutrients and a full store without logging", async () => {
+    expect(await fails("add_entry", { name: "x", calories: 1, micros: { zinc: 2 } })).toMatch(/not a micronutrient/);
+    expect(await fails("add_entry", { name: "x", calories: 1, micros: { iron: -2 } })).toMatch(/iron must be/);
+    expect(await fails("add_entry", { name: "x", calories: 1, sugar: "14" })).toMatch(/sugar must be/);
+    vi.spyOn(localStorage, "setItem").mockImplementation(() => { throw new Error("QuotaExceededError"); });
+    expect(await fails("add_entry", { name: "x", calories: 1 })).toMatch(/Nothing was logged/);
+    expect(getLog(day).entries).toHaveLength(0);
+    expect(deps.changed).not.toHaveBeenCalled();
+  });
+
+  it("search_foods finds plurals, loose wording and punctuation", async () => {
+    for (const query of ["bananas", "Banana, raw", "a medium banana", "banana"]) {
+      expect((await call("search_foods", { query })).foods[0].name, query).toBe("Banana");
+    }
+    expect((await call("search_foods", { query: "blueberry" })).foods[0].name).toBe("Blueberries");
+    expect((await call("search_foods", { query: "banana" })).partial).toBeUndefined();
+    expect((await call("search_foods", { query: "a medium banana" })).partial).toBe(true);
+    expect((await call("search_foods", { query: "!!!" })).foods).toEqual([]);
+  });
+
+  it("create_custom_food keeps label values that were not given unknown", async () => {
+    const { created } = await call("create_custom_food", { name: "Bar", serving_grams: 50, calories: 200, fiber: 0 });
+    expect(created.per100g).toMatchObject({ calories: 400, fiber: 0 });
+    expect(created.per100g).not.toHaveProperty("sugar");
+    const out = await call("add_entry", { food_id: created.id, grams: 50 });
+    expect(out.added).toMatchObject({ calories: 200, fiber: 0, sugar: null });
+  });
+
   it("add_entry errors are instructions", async () => {
     expect(await fails("add_entry", {})).toMatch(/food_id and grams.*name and calories/);
     expect(await fails("add_entry", { food_id: "nope", grams: 5 })).toMatch(/search_foods/);

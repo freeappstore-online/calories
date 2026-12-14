@@ -1,4 +1,4 @@
-import type { DailyLog } from "../data/types";
+import { MACRO_KEYS, type DailyLog } from "../data/types";
 import { isValidCustomFood } from "./customFoods";
 
 const PREFIX = "calories_";
@@ -34,7 +34,7 @@ function hasId(v: unknown): v is { id: string } {
 }
 
 const MEAL_TYPES = new Set(["breakfast", "lunch", "dinner", "snacks"]);
-const ENTRY_NUMBERS = ["portionGrams", "calories", "protein", "carbs", "fat", "fiber", "sugar"] as const;
+const ENTRY_NUMBERS = ["portionGrams", "calories"] as const;
 const DATE_KEY = /^\d{4}-\d{2}-\d{2}$/;
 
 const isNum = (v: unknown) => typeof v === "number" && Number.isFinite(v);
@@ -46,6 +46,7 @@ function isValidEntry(v: unknown, needsId: boolean): boolean {
   if (typeof v.name !== "string" || !MEAL_TYPES.has(v.meal as string)) return false;
   if (v.foodId !== null && typeof v.foodId !== "string") return false;
   if (!ENTRY_NUMBERS.every((k) => isNum(v[k]))) return false;
+  if (!MACRO_KEYS.every((k) => v[k] === null || isNum(v[k]))) return false;
   if (v.micros !== undefined && !(isRecord(v.micros) && Object.values(v.micros).every((m) => m === null || isNum(m)))) return false;
   return true;
 }
@@ -216,7 +217,7 @@ export function logsToCsv(): string {
   const rows = [["date", "meal", "name", "portion_g", "calories", "protein_g", "carbs_g", "fat_g", "fiber_g", "sugar_g"]];
   for (const date of Object.keys(logs).sort()) {
     for (const e of logs[date]?.entries ?? []) {
-      const r1 = (n: number) => Math.round(n * 10) / 10;
+      const r1 = (n: number | null) => (n === null ? "" : Math.round(n * 10) / 10);
       rows.push([date, e.meal, e.name, Math.round(e.portionGrams), Math.round(e.calories), r1(e.protein), r1(e.carbs), r1(e.fat), r1(e.fiber), r1(e.sugar)].map(String));
     }
   }

@@ -11,15 +11,17 @@ import { FAT_COLOR } from "../lib/colors";
 interface DashboardViewProps {
   date: string;
   goals: DailyGoals;
+  /** Changes whenever the stored logs were changed from outside this screen */
+  version: number;
 }
 
 type RangeOption = 7 | 14 | 30;
 
-export default function DashboardView({ date, goals }: DashboardViewProps) {
+export default function DashboardView({ date, goals, version }: DashboardViewProps) {
   const [range, setRange] = useState<RangeOption>(7);
 
   // The whole history is parsed once; each day is then looked up and summed from it
-  const logs = useMemo(() => getAllLogs(), [date]);
+  const logs = useMemo(() => getAllLogs(), [date, version]);
   const totalsFor = (d: string) => {
     const log = logs[d];
     return sumEntries(log && Array.isArray(log.entries) ? log.entries : []);

@@ -1,4 +1,5 @@
 import type { CSSProperties } from "react";
+import type { MacroKey } from "../data/types";
 import { useTargets } from "../lib/targets";
 import { getSettings } from "../lib/settings";
 import { FAT_COLOR } from "../lib/colors";
@@ -8,7 +9,7 @@ type Totals = Record<BarKey, number>;
 
 const CALORIES = { label: "Calories", unit: " kcal", color: "#8b5cf6" };
 // These share one gram scale so their lengths compare directly
-const MACROS: { key: BarKey; label: string; unit: string; color: string }[] = [
+const MACROS: { key: Exclude<BarKey, "calories">; label: string; unit: string; color: string }[] = [
   { key: "protein", label: "Protein", unit: "g", color: "#3b82f6" },
   { key: "carbs", label: "Carbs", unit: "g", color: "#f59e0b" },
   { key: "fat", label: "Fat", unit: "g", color: FAT_COLOR },
@@ -25,6 +26,7 @@ function Bar({
   value,
   target,
   scale,
+  partial,
 }: {
   label: string;
   unit: string;
@@ -32,6 +34,8 @@ function Bar({
   value: number;
   target: number;
   scale: number;
+  /** Some entries have no value, so this is a minimum */
+  partial?: boolean;
 }) {
   const shown = Math.round(value);
   const diff = Math.round(target - value);
@@ -69,7 +73,7 @@ function Bar({
         <span className="font-semibold truncate" style={{ color: "var(--ink)" }}>
           {label}{" "}
           <span className="font-normal">
-            {shown} / {Math.round(target)}{unit}
+            {shown}{partial && "*"} / {Math.round(target)}{unit}
           </span>
         </span>
         <span className="font-semibold shrink-0 ml-2" style={{ color: over ? "var(--error)" : "var(--ink)" }}>
@@ -85,7 +89,7 @@ function Bar({
  * sugar share one gram scale (Profile → Log display) so they can be compared visually.
  * Each bar marks its goal; anything past the goal is red.
  */
-export default function TargetBars({ totals, onOpen }: { totals: Totals; onOpen: () => void }) {
+export default function TargetBars({ totals, unknown, onOpen }: { totals: Totals; unknown: Record<MacroKey, number>; onOpen: () => void }) {
   const targets = useTargets();
   // Leave room past the calorie goal so its marker is visible
   const kcalScale = Math.max(targets.calories * 1.15, totals.calories, 1);
@@ -103,10 +107,10 @@ export default function TargetBars({ totals, onOpen }: { totals: Totals; onOpen:
     >
       <Bar {...CALORIES} value={totals.calories} target={targets.calories} scale={kcalScale} />
       {MACROS.map((m) => (
-        <Bar key={m.key} label={m.label} unit={m.unit} color={m.color} value={totals[m.key]} target={targets[m.key]} scale={gramScale} />
+        <Bar key={m.key} label={m.label} unit={m.unit} color={m.color} value={totals[m.key]} target={targets[m.key]} scale={gramScale} partial={unknown[m.key] > 0} />
       ))}
       <div className="flex items-center justify-between gap-2 px-1 text-[0.625rem]" style={{ color: "var(--muted)" }}>
-        <span>protein · carbs · fat · sugar to scale: full width = {Math.round(gramScale)} g</span>
+        <span>protein · carbs · fat · sugar to scale: full width = {Math.round(gramScale)} g{MACROS.some((m) => unknown[m.key] > 0) && " · * some foods have no value"}</span>
         <button
           type="button"
           onClick={(e) => {

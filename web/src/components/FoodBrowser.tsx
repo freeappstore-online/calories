@@ -1,10 +1,12 @@
-import { useState, useMemo, type ReactNode } from "react";
+import { useEffect, useState, useMemo, type ReactNode } from "react";
 import { foods, categories } from "../data";
 import type { FoodItem } from "../data/types";
 import FoodIcon from "./FoodIcon";
 import CustomFoodForm from "./CustomFoodForm";
 import { getCustomFoods } from "../lib/customFoods";
+import { DATA_CHANGED_EVENT } from "../lib/aiTools";
 import { matchesQuery } from "../lib/foodSearch";
+import { formatMacro } from "../lib/nutrition";
 import { getFavorites, toggleFavorite } from "../lib/foodHistory";
 
 interface FoodBrowserProps {
@@ -38,6 +40,11 @@ export default function FoodBrowser({ layout, onSelect, autoFocus, renderTop }: 
   const [selectedCategory, setSelectedCategory] = useState<string | null>(null);
   const [customFoods, setCustomFoods] = useState(getCustomFoods);
   const [creating, setCreating] = useState(false);
+  useEffect(() => {
+    const reload = () => setCustomFoods(getCustomFoods());
+    window.addEventListener(DATA_CHANGED_EVENT, reload);
+    return () => window.removeEventListener(DATA_CHANGED_EVENT, reload);
+  }, []);
   const allFoods = useMemo<FoodItem[]>(() => [...customFoods, ...foods], [customFoods]);
 
   const filtered = useMemo(() => {
@@ -126,7 +133,7 @@ export default function FoodBrowser({ layout, onSelect, autoFocus, renderTop }: 
               <FoodIcon image={food.image} size={56} />
               <div className="text-xs font-medium leading-tight line-clamp-2">{food.name}</div>
               <div className="text-[0.625rem]" style={{ color: "var(--muted)" }}>
-                {food.calories} cal &middot; {Math.round(food.protein)}g P
+                {food.calories} cal &middot; {formatMacro(food.protein)} P
               </div>
             </button>
             <StarButton
@@ -163,7 +170,7 @@ export default function FoodBrowser({ layout, onSelect, autoFocus, renderTop }: 
                 <div className="flex-1 min-w-0">
                   <div className="text-sm font-medium truncate">{food.name}</div>
                   <div className="text-[0.6875rem]" style={{ color: "var(--muted)" }}>
-                    {food.calories} cal/100g &middot; P:{Math.round(food.protein)}g C:{Math.round(food.carbs)}g F:{Math.round(food.fat)}g
+                    {food.calories} cal/100g &middot; P:{formatMacro(food.protein)} C:{formatMacro(food.carbs)} F:{formatMacro(food.fat)}
                   </div>
                 </div>
                 <svg

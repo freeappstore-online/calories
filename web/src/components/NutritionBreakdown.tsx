@@ -1,7 +1,7 @@
 import { useMemo } from "react";
-import { MICRO_DEFS } from "../data/types";
+import { MACRO_KEYS, MICRO_DEFS } from "../data/types";
 import type { FoodEntry } from "../data/types";
-import { formatMicro, sumEntries, sumMicros } from "../lib/nutrition";
+import { countUnknownMacros, formatMicro, sumEntries, sumMicros } from "../lib/nutrition";
 import { useTargets } from "../lib/targets";
 import Modal from "./Modal";
 import { FAT_COLOR } from "../lib/colors";
@@ -68,8 +68,9 @@ export default function NutritionBreakdown({
   const targets = useTargets();
   const macros = useMemo(() => sumEntries(entries), [entries]);
   const micros = useMemo(() => sumMicros(entries), [entries]);
+  const unknown = useMemo(() => ({ calories: 0, ...countUnknownMacros(entries) }), [entries]);
   // Entries with no data for any nutrient (quick add, deleted foods)
-  const noData = Math.min(...MICRO_DEFS.map((m) => micros[m.key].unknownEntries));
+  const noData = Math.min(...MICRO_DEFS.map((m) => micros[m.key].unknownEntries), ...MACRO_KEYS.map((k) => unknown[k]));
   const pctOf = (value: number, target: number) => (target > 0 ? Math.round((value / target) * 100) : null);
 
   return (
@@ -96,16 +97,21 @@ export default function NutritionBreakdown({
         </button>
       </div>
       <div className="p-4 space-y-2 overflow-y-auto">
-        {MACROS.map((m) => (
-          <Row
-            key={m.key}
-            label={m.label}
-            amount={`${Math.round(macros[m.key])}${m.unit}`}
-            pct={pctOf(macros[m.key], targets[m.key])}
-            color={m.color}
-            limit={"limit" in m}
-          />
-        ))}
+        {MACROS.map((m) => {
+          const known = entries.length === 0 || unknown[m.key] < entries.length;
+          const partial = known && unknown[m.key] > 0;
+          return (
+            <Row
+              key={m.key}
+              label={m.label}
+              amount={known ? `${Math.round(macros[m.key])}${m.unit}${partial ? "*" : ""}` : "—"}
+              pct={known ? pctOf(macros[m.key], targets[m.key]) : null}
+              color={m.color}
+              limit={"limit" in m}
+              title={partial ? `${unknown[m.key]} entries have no data for this nutrient` : undefined}
+            />
+          );
+        })}
         <h3 className="text-xs font-semibold pt-2" style={{ color: "var(--muted)" }}>
           Micronutrients
         </h3>
